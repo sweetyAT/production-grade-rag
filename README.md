@@ -6,7 +6,6 @@ input guardrails, a relevance threshold for questions the documents cannot answe
 with Logfire, persistent conversation memory, an automated evaluation suite (RAGAS, guardrail tests and a
 noise-robustness test), unit tests with continuous integration, and a Docker setup.
 
-Built on the [8-hour Enterprise RAG marathon](#credits); see [What I implemented](#what-i-implemented).
 
 ---
 
