@@ -6,6 +6,9 @@ input guardrails, a relevance threshold for questions the documents cannot answe
 with Logfire, persistent conversation memory, an automated evaluation suite (RAGAS, guardrail tests and a
 noise-robustness test), unit tests with continuous integration, and a Docker setup.
 
+**Live demo:** [sweety-rag-assistant.streamlit.app](https://sweety-rag-assistant.streamlit.app) · API: [production-grade-rag-5meq.onrender.com](https://production-grade-rag-5meq.onrender.com/health)  
+*Free hosting: the API sleeps after 15 minutes without traffic, so the first answer can take up to a minute.*
+
 Built on the [8-hour Enterprise RAG marathon](#credits); see [What I implemented](#what-i-implemented).
 
 ---
@@ -85,6 +88,8 @@ More detail: [DOCS/architecture_diagrams.md](DOCS/architecture_diagrams.md)
   in-memory fallback if the database is unreachable.
 - **Production endpoints and access control**: `/health` (liveness), `/ready` (checks Qdrant and required
   keys without calling the LLM) and optional bearer-token authentication for `/query` (`RAG_API_KEY`).
+- **Cloud deployment**: the API runs as a Docker container on Render, the chat UI on Streamlit Community
+  Cloud; secrets are set in each platform, and the UI authenticates to the API with a bearer token.
 - **Containerisation**: one Docker image for API and UI, run together with Docker Compose
   (health check, non-root user, secrets passed at runtime).
 - **Automated tests and CI**: 31 pytest tests (API health and authentication, guardrail classification,
@@ -110,6 +115,7 @@ More detail: [DOCS/architecture_diagrams.md](DOCS/architecture_diagrams.md)
 | Backend / UI | FastAPI, Streamlit |
 | Conversation memory | PostgreSQL (Neon), LangGraph `PostgresSaver` |
 | Containers | Docker, Docker Compose |
+| Hosting | Render (API), Streamlit Community Cloud (UI) |
 | Testing / CI | pytest, GitHub Actions |
 | Observability | Pydantic Logfire |
 | Evaluation | RAGAS, custom guardrail and noise evaluations |
@@ -223,6 +229,29 @@ pytest
 ```
 The tests mock Groq, Qdrant, Neon and Logfire, so they need no API keys and finish in a few seconds.
 
+### 9. Deploy (free tiers)
+The live demo runs on free tiers: the API on [Render](https://render.com), the chat UI on
+[Streamlit Community Cloud](https://share.streamlit.io). Qdrant Cloud and Neon stay as they are.
+
+**API on Render**
+1. New → Web Service → connect this GitHub repository.
+2. Language: **Docker** (Render builds the `Dockerfile`; the API listens on Render's `$PORT`). Instance type: Free.
+3. Environment variables: `GROQ_API_KEY`, `GROQ_FALLBACK_API_KEY`, `QDRANT_API_KEY`,
+   `QDRANT_CLUSTER_ENDPOINT`, `GEMINI_API_KEY`, `NEON_DB_URL`, `LOGFIRE_TOKEN`, `NEMO_LAYER=false`
+   and a random `RAG_API_KEY` (Render's "Generate" button).
+4. Health check path: `/health`. After the deploy, `/ready` should report `ok` for Qdrant and both keys.
+
+**Chat UI on Streamlit Community Cloud**
+1. Create app → this repository, branch `main`, main file `ui/app.py` (dependencies come from `ui/requirements.txt`).
+2. Advanced settings → Python 3.12 → Secrets:
+   ```toml
+   BACKEND_URL = "https://<your-service>.onrender.com"
+   RAG_API_KEY = "<same value as on Render>"
+   LOGFIRE_TOKEN = "<your Logfire write token>"
+   ```
+
+Every push to `main` redeploys both services; GitHub Actions runs the tests and the Docker build.
+
 ---
 
 ## Limitations and next steps
@@ -238,13 +267,11 @@ The tests mock Groq, Qdrant, Neon and Logfire, so they need no API keys and fini
 - **NeMo adds little with gpt-oss.** It is kept as an optional second layer.
 - **Free-tier limits** shape the evaluation (small golden set, pacing, two Groq accounts) and limit how
   many users the app can serve; there is no per-user rate limiting yet.
-- **Not deployed yet.** The app runs locally and in Docker; a cloud deployment is the next step.
+- **Free-tier hosting.** The API runs on Render's free instance (512 MB RAM, 0.1 CPU) and sleeps after
+  15 minutes without traffic; the first request afterwards takes up to a minute.
 
 ---
 
 ## Credits
 
 Based on the *Build Enterprise-Grade RAG Applications | LIVE 8-Hour Marathon* by Krish Naik's team
-- Video: https://www.youtube.com/watch?v=bjkjaqUZl4E
-- Starter code and data: https://github.com/d-hackmt/8hr-MARATHON
-- Deployment reference: https://github.com/sourangshupal/8hr-MARATHON
