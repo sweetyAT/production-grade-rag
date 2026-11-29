@@ -1,0 +1,57 @@
+from app.agents.state import AgentState
+from app.gateway import get_langchain_llm
+import logfire
+
+# Groq LLM (gpt-oss-120b) with retries and a gpt-oss-20b fallback — see app/gateway/client.py
+llm = get_langchain_llm(feature="planner")
+
+def planner_node(state: AgentState):
+    """
+    The Planner determines if a search is needed based on the ENTIRE conversation.
+    """
+    # Get the conversation history (excluding the latest message)
+    history = ""
+    for msg in state["messages"][:-1]:
+        role = "User" if msg["role"] == "user" else "Assistant"
+        history += f"{role}: {msg['content']}\n"
+    
+    user_message = state["messages"][-1]["content"] if state["messages"] else ""
+    
+    prompt = f"""
+    You are an intelligent Assistant Planner. 
+    Analyze the conversation history and the latest user message.
+    
+    CONVERSATION HISTORY:
+    {history}
+    
+    LATEST MESSAGE:
+    "{user_message}"
+    
+    Task:
+    1. Respond with 'CONVERSATIONAL' if the latest message is any of:
+       - a greeting, thanks or small talk (hi, hello, thanks, ok, great)
+       - the user sharing information about themselves (e.g., "my name is Sweety", "I work as a data scientist")
+       - a question that can be answered using ONLY the conversation history above (e.g., "what is my name", "what did you just explain?", "can you summarise that?")
+    2. If it is a technical question that requires documentation (Kubernetes, Databricks jobs, cloud and DevOps infrastructure, Intel hardware, networking), output a refined search query.
+    
+    Output ONLY 'CONVERSATIONAL' or the search query.
+    """
+    
+    with logfire.span("🧠 Planner Decision"):
+        decision = llm.invoke(prompt).content.strip()
+        logfire.info(f"Intent identified: {decision}")
+    
+    # Tolerant check: gpt-oss sometimes answers "CONVERSATIONAL." or "Conversational"
+    normalized = decision.strip().strip('."\'` ').upper()
+    if normalized.startswith("CONVERSATIONAL"):
+        return {
+            "current_query": "CONVERSATIONAL",
+            "status": "Handling conversationally (using memory)...",
+            "plan": ["Intent: Conversational/Memory", "Retrieval: Skipped"]
+        }
+    
+    return {
+        "current_query": decision,
+        "status": f"Technical research needed. Searching for: {decision}",
+        "plan": ["Intent: Technical", f"Search Term: {decision}"]
+    }

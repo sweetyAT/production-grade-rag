@@ -1,0 +1,25 @@
+# Runtime dependencies for the Docker image (API + chat UI).
+# Versions pinned from requirements.lock.txt (the tested local environment).
+# Not included on purpose: ingestion parsers, RAGAS/evals, sentence-transformers (PyTorch, several GB).
+
+fastapi==0.165.0
+uvicorn[standard]==0.54.0
+python-dotenv==1.2.4
+requests==2.34.2
+pydantic==2.14.4
+logfire[fastapi,requests]==6.0.1
+langchain==1.5.2
+langchain-core==1.8.4
+langchain-community==0.4.2
+langgraph==1.2.24
+langgraph-checkpoint-postgres==3.2.1
+psycopg[binary]==3.3.9
+psycopg-pool==3.3.3
+langchain-groq==1.2.1
+groq==1.7.0
+langchain-google-genai==4.4.3
+qdrant-client==1.20.0
+flashrank==0.2.10
+nemoguardrails==0.25.0
+langchain-google-vertexai==3.3.0
+streamlit==1.67.0

@@ -1,0 +1,24 @@
+# --- Secrets: never commit ---
+.env
+.logfire/
+
+# --- Python ---
+.venv/
+venv/
+__pycache__/
+*.pyc
+
+# --- Source documents (third-party content, ~100 MB) ---
+# Not redistributed: get them from https://github.com/d-hackmt/8hr-MARATHON/tree/main/DATA
+DATA/
+
+# --- Generated data / results ---
+processed_data/
+evals/noise_eval_results.json
+evals/*_results.json
+
+# --- Editor / OS ---
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

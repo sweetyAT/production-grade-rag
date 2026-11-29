@@ -1,0 +1,14 @@
+# Keep secrets, local environments and data out of the image
+.env
+.venv/
+.logfire/
+.git/
+__pycache__/
+*.pyc
+DATA/
+processed_data/
+evals/
+DOCS/
+*.md
+.vscode/
+.Streamlit/

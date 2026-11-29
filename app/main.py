@@ -1,0 +1,130 @@
+# ============================================================
+# CRITICAL: logfire MUST be configured before ALL other imports
+# so that spans from all modules are captured from the start.
+# ============================================================
+import logfire
+import os
+from dotenv import load_dotenv
+
+load_dotenv()
+# Locally, Logfire uses the credentials from `logfire-cli init` (.logfire/).
+# On another machine / Docker / cloud, set LOGFIRE_TOKEN (a Logfire write token) in the environment.
+logfire.configure(token=os.getenv("LOGFIRE_TOKEN"))
+
+# Now safe to import app modules - logfire is already active
+import secrets
+from fastapi import Depends, FastAPI, HTTPException, Response, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from app.config import settings
+from app.health import router as health_router
+from app.agents.graph import rag_agent
+from app.guardrails import initialize_rails, guard
+
+from pydantic import BaseModel
+from typing import Optional
+
+
+# Initialize FastAPI
+app = FastAPI(title="Enterprise Agentic RAG API")
+app.include_router(health_router)  # /health and /ready
+
+_security = HTTPBearer(auto_error=False)
+
+
+def verify_api_key(credentials: HTTPAuthorizationCredentials = Depends(_security)):
+    """
+    Require a valid bearer token when RAG_API_KEY is configured (adapted from sourangshupal/8hr-MARATHON).
+    Without RAG_API_KEY (local development) every request is allowed.
+    """
+    if not settings.RAG_API_KEY:
+        return None
+    if not credentials or not secrets.compare_digest(credentials.credentials, settings.RAG_API_KEY):
+        logfire.warning("🔒 Unauthorized request: invalid or missing API key.")
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or missing API key",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return credentials.credentials
+
+
+@app.on_event("startup")
+def startup_event():
+    initialize_rails()
+    if not settings.RAG_API_KEY:
+        logfire.warning("🔓 RAG_API_KEY is not set — /query is open to anyone. Set it before deploying.")
+
+class QueryRequest(BaseModel):
+    q: str
+    thread_id: Optional[str] = "default_user"
+    
+    
+@app.get("/")
+def home():
+    return {"message": "Enterprise LangGraph RAG API is live."}
+
+
+@app.get("/graph")
+def get_graph_image(_api_key: str = Depends(verify_api_key)):
+    """
+    Returns the Mermaid image of the agent's workflow.
+    """
+    try:
+        png_bytes = rag_agent.get_graph().draw_mermaid_png()
+        return Response(content=png_bytes, media_type="image/png")
+    except Exception as e:
+        return {"error": f"Could not generate graph image: {e}"}
+    
+    
+@app.post("/query")
+def query(request: QueryRequest, _api_key: str = Depends(verify_api_key)):
+    """
+    Executes the LangGraph RAG flow with memory using a POST request.
+    """
+    q = request.q
+    thread_id = request.thread_id
+
+    initial_state = {
+        "messages": [{"role": "user", "content": q}],
+        "current_query": q,
+        "documents": [],
+        "plan": ["Start"],
+        "status": "Initializing Graph..."
+    }
+    
+    # Configuration for Memory (Thread ID)
+    config = {"configurable": {"thread_id": thread_id}}
+    
+    try:
+        # Gate 1: Guardrails — LLM classifier (layer 1) + optional NeMo (layer 2), see app/guardrails/rails.py
+        rail_fired, rail_response = guard(q)
+        if rail_fired:
+            logfire.info(f"🛡️ Request blocked by guardrails | thread={thread_id}")
+            return {
+                "question": q,
+                "answer": rail_response,
+                "thought_process": ["Intent: Guardrails Fired", "Retrieval: Skipped"],
+                "status": "Blocked by guardrails.",
+                "sources": []
+            }
+
+        # Gate 2: LangGraph RAG pipeline
+        # Run the graph synchronously to preserve Logfire context variables
+        final_output = rag_agent.invoke(initial_state, config=config)
+        
+        return {
+            "question": q,
+            "answer": final_output.get("final_answer"),
+            "thought_process": final_output.get("plan"),
+            "status": final_output.get("status"),
+            "sources": final_output.get("documents", [])
+        }
+    except Exception as e:
+        logfire.error(f"❌ Backend Execution Failed: {e}")
+        return {
+            "question": q,
+            "answer": "I apologize, but I encountered an internal error while processing your request. Please try again later.",
+            "thought_process": ["Error encountered during execution.", f"Error type: {type(e).__name__}: {str(e)[:200]}"],
+            "status": "error",
+            "sources": []
+        }

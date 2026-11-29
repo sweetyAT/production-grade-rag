@@ -1,0 +1,33 @@
+# Local run of the full app in containers:   docker compose up --build
+# API: http://localhost:8000/docs     Chat UI: http://localhost:8501
+# Qdrant (Qdrant Cloud) and Postgres (Neon) stay external; keys come from .env.
+services:
+  api:
+    build: .
+    image: production-grade-rag
+    env_file: .env
+    environment:
+      # Without LOGFIRE_TOKEN in .env the app still runs, just without sending traces
+      LOGFIRE_SEND_TO_LOGFIRE: if-token-present
+    ports:
+      - "8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+
+  ui:
+    image: production-grade-rag
+    pull_policy: never   # use the image built by the api service, never pull from Docker Hub
+    depends_on:
+      api:
+        condition: service_healthy
+    env_file: .env
+    environment:
+      BACKEND_URL: http://api:8000   # inside Docker the API is reached by its service name
+      LOGFIRE_SEND_TO_LOGFIRE: if-token-present
+    command: ["streamlit", "run", "ui/app.py", "--server.port", "8501", "--server.address", "0.0.0.0", "--server.fileWatcherType", "none"]
+    ports:
+      - "8501:8501"
