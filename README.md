@@ -9,8 +9,6 @@ noise-robustness test), unit tests with continuous integration, and a Docker set
 **Live demo:** [sweety-rag-assistant.streamlit.app](https://sweety-rag-assistant.streamlit.app) · API: [production-grade-rag-5meq.onrender.com](https://production-grade-rag-5meq.onrender.com/health)  
 *Free hosting: the API sleeps after 15 minutes without traffic, so the first answer can take up to a minute.*
 
-Built on the [8-hour Enterprise RAG marathon](#credits); see [What I implemented](#what-i-implemented).
-
 ---
 
 ## Results
