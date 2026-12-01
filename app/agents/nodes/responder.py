@@ -8,6 +8,21 @@ NOT_FOUND_ANSWER = (
 )
 
 
+STRICT_SYSTEM_PROMPT = """You are a technical documentation assistant.
+Answer the USER QUESTION using ONLY the TECHNICAL CONTEXT you are given.
+
+Rules:
+- Every statement in your answer must be supported by the TECHNICAL CONTEXT.
+  Do not add facts, commands, flags, numbers or examples from your own knowledge.
+- If the context answers only part of the question, answer that part and say
+  briefly which part the documentation does not cover.
+- If the context does not answer the question at all, reply exactly:
+  "The documentation I have access to does not cover this."
+- Answer directly: no greeting, no introduction, no emojis, no closing offer. Keep it concise.
+  Use short lists or code blocks only when the context contains steps or commands.
+- PREVIOUS QUESTIONS are only there to understand follow-up questions; they are not a source of facts."""
+
+
 def generate_node(state: AgentState):
     """
     Synthesizes a response using both Documentation Context AND Conversation History.
@@ -35,6 +50,7 @@ def generate_node(state: AgentState):
         LATEST MESSAGE:
         "{user_msg}"
         """
+        llm_messages = [{"role": "user", "content": prompt}]
     else:
         logfire.info("Generating technical RAG response.")
 
@@ -57,36 +73,26 @@ def generate_node(state: AgentState):
                 logfire.warning("Context truncated to fit Groq TPM limits.")
                 break
 
-        prompt = f"""
-        You are a technical documentation assistant.
-        Answer the USER QUESTION using ONLY the TECHNICAL CONTEXT below.
+        # Only the user's earlier QUESTIONS are passed as history: enough to resolve follow-ups
+        # ("and for Jobs?"), but old (possibly long, pre-strict-prompt) answers can no longer
+        # set the style or act as an extra, unchecked source of facts.
+        previous_questions = "\n".join(
+            f"- {m['content']}" for m in state["messages"][:-1] if m["role"] == "user"
+        ) or "(none)"
 
-        Rules:
-        - Every statement in your answer must be supported by the TECHNICAL CONTEXT.
-          Do not add facts, commands, flags, numbers or examples from your own knowledge.
-        - If the context answers only part of the question, answer that part and say
-          briefly which part the documentation does not cover.
-        - If the context does not answer the question at all, reply exactly:
-          "The documentation I have access to does not cover this."
-        - Answer directly: no greeting, no introduction, no emojis. Keep it concise.
-          Use short lists or code blocks only when the context contains steps or commands.
-        - Use the CONVERSATION HISTORY only to understand follow-up questions,
-          not as a source of facts.
-
-        TECHNICAL CONTEXT:
-        {full_context}
-
-        CONVERSATION HISTORY:
-        {history_str}
-
-        USER QUESTION:
-        "{user_msg}"
-        """
+        llm_messages = [
+            {"role": "system", "content": STRICT_SYSTEM_PROMPT},
+            {"role": "user", "content": (
+                f"TECHNICAL CONTEXT:\n{full_context}\n"
+                f"PREVIOUS QUESTIONS IN THIS CONVERSATION:\n{previous_questions}\n\n"
+                f"USER QUESTION:\n\"{user_msg}\""
+            )},
+        ]
 
     with logfire.span("✍️ LLM Synthesis"):
         try:
             response = portkey_client.chat.completions.create(
-                messages=[{"role": "user", "content": prompt}],
+                messages=llm_messages,
                 temperature=0.1
             )
             content = response.choices[0].message.content

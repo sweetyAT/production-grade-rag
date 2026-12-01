@@ -89,3 +89,33 @@ def test_planner_uses_cleaned_query(monkeypatch):
     out = planner.planner_node(state())
     assert out["current_query"] == "Job retries."
     assert out["plan"][1] == "Search Term: Job retries."
+
+
+def test_responder_uses_system_prompt_and_only_previous_questions(monkeypatch):
+    captured = {}
+
+    def fake_create(messages, temperature=None, **kw):
+        captured["messages"] = messages
+        msg = SimpleNamespace(content="short answer")
+        return SimpleNamespace(choices=[SimpleNamespace(message=msg)])
+
+    monkeypatch.setattr(responder.portkey_client.chat.completions, "create", fake_create)
+    st = {
+        "messages": [
+            {"role": "user", "content": "How do CronJobs work?"},
+            {"role": "assistant", "content": "OLD LONG ANSWER WITH TABLES"},
+            {"role": "user", "content": "And what about Jobs?"},
+        ],
+        "current_query": "Kubernetes Job restart policy",
+        "documents": ["CONTENT: Jobs support OnFailure and Never."],
+        "plan": ["Start"],
+        "status": "",
+    }
+    out = responder.generate_node(st)
+
+    system, user = captured["messages"]
+    assert system["role"] == "system" and "ONLY the TECHNICAL CONTEXT" in system["content"]
+    assert "How do CronJobs work?" in user["content"]
+    assert "And what about Jobs?" in user["content"]
+    assert "OLD LONG ANSWER" not in user["content"]
+    assert out["final_answer"] == "short answer"

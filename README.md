@@ -82,6 +82,10 @@ More detail: [DOCS/architecture_diagrams.md](DOCS/architecture_diagrams.md)
 - **Two-layer input guardrails**: an LLM intent classifier (JSON labels, strict parsing, retries,
   logged failures) blocks jailbreaks, attack requests and off-topic messages; NVIDIA NeMo Guardrails
   can be enabled as a second layer.
+- **PII redaction**: e-mail addresses, phone numbers, IBANs, card numbers and API keys are masked
+  (e.g. `[EMAIL]`) in the question before it reaches the LLM, the memory or the logs, and in the answer
+  before it is returned. Rule-based with checksums (IBAN mod-97, Luhn), so technical values such as
+  ports, versions and cron schedules are left unchanged and no LLM call is needed.
 - **LLM client with retries and fallback**: direct Groq client using `gpt-oss-120b`, falling back to
   `gpt-oss-20b` on a second key.
 - **FastAPI backend and Streamlit chat UI**, with the steps taken and source chunks returned for every answer.
@@ -97,8 +101,9 @@ More detail: [DOCS/architecture_diagrams.md](DOCS/architecture_diagrams.md)
   `search_docs` (passages with source and relevance score, no LLM call, via a new `/search` endpoint),
   `ask_docs` (full RAG answer) and `api_status`. It is a thin HTTP client of the API, so it works
   with the local or the deployed backend. Tested in VS Code Copilot Chat (Agent mode) with all three tools.
-- **Automated tests and CI**: 37 pytest tests (API health and authentication, guardrail classification,
-  planner routing, relevance threshold, not-found answer, chunking, `/search` endpoint, MCP tools) with all external services mocked;
+- **Automated tests and CI**: 56 pytest tests (API health and authentication, guardrail classification,
+  planner routing, relevance threshold, not-found answer, chunking, `/search` endpoint, MCP tools,
+  PII redaction) with all external services mocked;
   GitHub Actions runs them and checks the Docker build on every push.
 - **Observability with Logfire**: traces for ingestion, guardrails, planning, retrieval, reranking and generation.
 - **Evaluation suite**: golden dataset (15 RAG questions, 6 guardrail cases), RAGAS metrics with an

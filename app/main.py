@@ -19,6 +19,7 @@ from app.config import settings
 from app.health import router as health_router
 from app.agents.graph import rag_agent
 from app.guardrails import initialize_rails, guard
+from app.guardrails.pii import redact_pii, describe as describe_pii
 
 from pydantic import BaseModel, Field
 from typing import Optional
@@ -89,8 +90,9 @@ def search(request: SearchRequest, _api_key: str = Depends(verify_api_key)):
     """
     from app.services.retrieval.search import search_with_sources
 
-    found = search_with_sources(request.q, candidates=15, top_n=request.top_k)
-    return {"query": request.q, **found}
+    q, _ = redact_pii(request.q)
+    found = search_with_sources(q, candidates=15, top_n=request.top_k)
+    return {"query": q, **found}
 
 
 @app.post("/query")
@@ -98,7 +100,12 @@ def query(request: QueryRequest, _api_key: str = Depends(verify_api_key)):
     """
     Executes the LangGraph RAG flow with memory using a POST request.
     """
-    q = request.q
+    # PII redaction: mask e-mails, phone numbers, IBANs, card numbers and API keys before the
+    # question reaches the guardrail LLM, the RAG pipeline, the conversation memory or the logs
+    q, pii_found = redact_pii(request.q)
+    pii_steps = [describe_pii(pii_found)] if pii_found else []
+    if pii_found:
+        logfire.info(f"🔏 {describe_pii(pii_found)}")
     thread_id = request.thread_id
 
     initial_state = {
@@ -120,7 +127,7 @@ def query(request: QueryRequest, _api_key: str = Depends(verify_api_key)):
             return {
                 "question": q,
                 "answer": rail_response,
-                "thought_process": ["Intent: Guardrails Fired", "Retrieval: Skipped"],
+                "thought_process": pii_steps + ["Intent: Guardrails Fired", "Retrieval: Skipped"],
                 "status": "Blocked by guardrails.",
                 "sources": []
             }
@@ -128,11 +135,16 @@ def query(request: QueryRequest, _api_key: str = Depends(verify_api_key)):
         # Gate 2: LangGraph RAG pipeline
         # Run the graph synchronously to preserve Logfire context variables
         final_output = rag_agent.invoke(initial_state, config=config)
-        
+
+        # Output side: mask personal data the LLM might repeat or produce
+        answer, answer_pii = redact_pii(final_output.get("final_answer"))
+        if answer_pii:
+            pii_steps = pii_steps + [describe_pii(answer_pii) + " (answer)"]
+
         return {
             "question": q,
-            "answer": final_output.get("final_answer"),
-            "thought_process": final_output.get("plan"),
+            "answer": answer,
+            "thought_process": pii_steps + (final_output.get("plan") or []),
             "status": final_output.get("status"),
             "sources": final_output.get("documents", [])
         }
