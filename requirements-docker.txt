@@ -23,3 +23,6 @@ flashrank==0.2.10
 nemoguardrails==0.25.0
 langchain-google-vertexai==3.3.0
 streamlit==1.67.0
+# Optional local-model path (LLM_PROVIDER=ollama, OpenAI-compatible API)
+openai==3.60.0
+langchain-openai==1.8.5

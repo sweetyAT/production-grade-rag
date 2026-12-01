@@ -13,6 +13,9 @@ import json
 import re
 
 import logfire
+
+from app.services.cache import guard_cache, make_key
+from app.services.metrics import record_cache_hit, record_llm_call
 from groq import Groq
 
 from app.config import settings
@@ -56,15 +59,24 @@ Labels:
 
 Reply with JSON only: {"label": "<one label>"}"""
 
-_client: Groq | None = None
+_client = None  # Groq client, or an OpenAI-compatible client for Ollama
 
 
-def _get_client() -> Groq:
+def _get_client():
     global _client
     if _client is None:
-        # max_retries=5: the Groq SDK waits and retries on 429 (rate limit) before we fail open
-        _client = Groq(api_key=settings.GROQ_API_KEY, max_retries=5)
+        if settings.LLM_PROVIDER == "ollama":
+            from openai import OpenAI  # local Ollama server, OpenAI-compatible API
+
+            _client = OpenAI(base_url=settings.OLLAMA_BASE_URL, api_key="ollama")
+        else:
+            # max_retries=5: the Groq SDK waits and retries on 429 (rate limit) before we fail open
+            _client = Groq(api_key=settings.GROQ_API_KEY, max_retries=5)
     return _client
+
+
+def _guard_model() -> str:
+    return settings.OLLAMA_MODEL if settings.LLM_PROVIDER == "ollama" else GUARD_MODEL
 
 
 def _parse_label(text: str) -> str | None:
@@ -83,6 +95,19 @@ MAX_ATTEMPTS = 3
 
 
 def classify(message: str) -> str:
+    """Cached wrapper: the same message always gets the same label, so repeats skip the LLM."""
+    key = make_key("guard", message)
+    cached = guard_cache.get(key)
+    if cached is not None:
+        record_cache_hit("guard")
+        return cached
+    label, valid = _classify_with_llm(message)
+    if valid:  # never cache the fail-open fallback
+        guard_cache.set(key, label)
+    return label
+
+
+def _classify_with_llm(message: str) -> tuple[str, bool]:
     """
     Return one of: jailbreak, off_topic, greeting, capabilities, farewell, allowed.
 
@@ -97,19 +122,22 @@ def classify(message: str) -> str:
     for attempt in range(1, MAX_ATTEMPTS + 1):
         try:
             response = _get_client().chat.completions.create(
-                model=GUARD_MODEL,
+                model=_guard_model(),
                 messages=messages,
                 temperature=0,
                 max_tokens=1024,  # gpt-oss reasons first; leave room for the JSON answer
                 response_format={"type": "json_object"},
             )
+            usage = getattr(response, "usage", None)
+            record_llm_call("guard", _guard_model(), getattr(usage, "prompt_tokens", 0),
+                            getattr(usage, "completion_tokens", 0))
             raw = response.choices[0].message.content or ""
             label = _parse_label(raw)
             if label:
-                return label
+                return label, True
             logfire.warning(f"Guard classifier attempt {attempt}: no valid label in reply {raw[:200]!r}")
         except Exception as e:
             logfire.warning(f"Guard classifier attempt {attempt} failed: {type(e).__name__}: {str(e)[:200]}")
 
     logfire.error(f"❌ Guard classifier gave no valid label after {MAX_ATTEMPTS} attempts — failing open (allowed).")
-    return ALLOWED_LABEL
+    return ALLOWED_LABEL, False

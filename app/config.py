@@ -19,9 +19,19 @@ class Settings:
     # Baseline (evals/noise_eval.py): answerable min 0.885, unanswerable max 0.182.
     RERANK_SCORE_THRESHOLD = float(os.getenv("RERANK_SCORE_THRESHOLD", "0.5"))
 
+    # --- HYBRID SEARCH ---
+    # true: vector search + BM25 keyword search combined with Reciprocal Rank Fusion, then FlashRank.
+    # false (default): vector search only, as in the baseline evaluations.
+    HYBRID_SEARCH = os.getenv("HYBRID_SEARCH", "false").strip().lower() == "true"
+    HYBRID_RRF_K = int(os.getenv("HYBRID_RRF_K", "60"))
+
     # --- CONVERSATION MEMORY (Postgres via Neon) ---
     # If set, chat memory is stored in Postgres and survives restarts; otherwise it is kept in RAM.
     NEON_DB_URL = os.getenv("NEON_DB_URL") or None
+
+    # GDPR storage limitation: conversations whose last message is older than this are deleted
+    # at API startup (0 = keep forever).
+    MEMORY_RETENTION_DAYS = int(os.getenv("MEMORY_RETENTION_DAYS", "30"))
 
     @property
     def postgres_uri(self) -> str:
@@ -39,6 +49,19 @@ class Settings:
     # Layer 2 (NeMo) costs up to 3 extra Groq calls per question and rarely fires with gpt-oss.
     # Off by default to stay within Groq free-tier limits; set NEMO_LAYER=true in .env to enable.
     NEMO_LAYER = os.getenv("NEMO_LAYER", "false").strip().lower() == "true"
+
+    # --- CACHE (repeated questions answered without a Groq call, see app/services/cache.py) ---
+    CACHE_ENABLED = os.getenv("CACHE_ENABLED", "true").strip().lower() == "true"
+    CACHE_TTL_SECONDS = int(os.getenv("CACHE_TTL_SECONDS", "3600"))
+    CACHE_MAX_ENTRIES = int(os.getenv("CACHE_MAX_ENTRIES", "500"))
+
+    # --- LLM PROVIDER ---
+    # "groq" (default): gpt-oss-120b with gpt-oss-20b fallback via Groq (US cloud).
+    # "ollama": every LLM call (guard, planner, responder) goes to a local Ollama server, so questions
+    # never leave the machine (data-protection option). Needs `ollama serve` and `ollama pull <model>`.
+    LLM_PROVIDER = os.getenv("LLM_PROVIDER", "groq").strip().lower()
+    OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434/v1")
+    OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen2.5:7b")
 
     # --- REASONING ENGINE (GROQ) ---
     GROQ_API_KEY = os.getenv("GROQ_API_KEY")

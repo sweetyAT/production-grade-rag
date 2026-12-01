@@ -1,0 +1,21 @@
+# Scale the API between 1 and 3 pods at 70 % CPU. Needs the Metrics Server
+# (kind: see k8s/README.md). Without it the HPA just reports <unknown> and keeps 1 pod.
+# Note: with several API pods, the in-memory answer cache is per pod; conversation memory is
+# shared because it lives in Postgres (Neon).
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: rag-api
+  namespace: rag
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: rag-api
+  minReplicas: 1
+  maxReplicas: 3
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: {type: Utilization, averageUtilization: 70}

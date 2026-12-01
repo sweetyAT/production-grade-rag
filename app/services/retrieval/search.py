@@ -1,5 +1,5 @@
 """
-Retrieval without generation: vector search + FlashRank reranking, keeping the
+Retrieval without generation: vector (or hybrid) search + FlashRank reranking, keeping the
 source file and both scores for every chunk. Used by the /search endpoint
 (and through it by the MCP server). Makes no LLM call.
 """
@@ -9,6 +9,10 @@ from flashrank import RerankRequest
 from app.config import settings
 from app.services.retrieval.qdrant_service import search_enterprise_knowledge
 from app.services.retrieval.ranking_service import _get_ranker
+
+
+def _round(x):
+    return None if x is None else round(float(x), 4)
 
 
 def search_with_sources(query: str, candidates: int = 15, top_n: int = 5) -> dict:
@@ -33,7 +37,8 @@ def search_with_sources(query: str, candidates: int = 15, top_n: int = 5) -> dic
                     "text": hits[r["id"]]["content"],
                     "source": hits[r["id"]]["source"],
                     "rerank_score": round(float(r["score"]), 4),
-                    "vector_score": round(float(hits[r["id"]]["score"]), 4),
+                    "vector_score": _round(hits[r["id"]].get("score")),
+                    **({"match": hits[r["id"]]["match"]} if "match" in hits[r["id"]] else {}),
                 }
                 for r in ranked
             ]
@@ -41,7 +46,7 @@ def search_with_sources(query: str, candidates: int = 15, top_n: int = 5) -> dic
             logfire.error(f"❌ Reranking failed in /search: {e}")
             results = [
                 {"text": h["content"], "source": h["source"], "rerank_score": None,
-                 "vector_score": round(float(h["score"]), 4)}
+                 "vector_score": _round(h.get("score"))}
                 for h in hits[:top_n]
             ]
 

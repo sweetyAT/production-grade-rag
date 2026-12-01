@@ -56,12 +56,38 @@ with st.sidebar:
     
     if st.button("🗑️ Clear History & Memory", width="stretch", type="primary"):
         logfire.warn(f"🗑️ Memory Wipe Triggered for session: {st.session_state.session_id}")
+        # Also erase the conversation stored on the server (GDPR right to erasure)
+        try:
+            base_url = os.getenv("BACKEND_URL", "http://localhost:8000")
+            headers = {"Authorization": f"Bearer {os.getenv('RAG_API_KEY')}"} if os.getenv("RAG_API_KEY") else {}
+            requests.delete(f"{base_url}/threads/{st.session_state.session_id}", headers=headers, timeout=30)
+        except Exception as e:
+            logfire.error(f"❌ Server-side memory deletion failed: {e}")
         st.session_state.messages = []
         st.session_state.session_id = str(uuid.uuid4())
         st.rerun()
 
 # --- MAIN CHAT ---
 st.title("🤖 Enterprise Agentic Assistant")
+
+# --- AI TRANSPARENCY NOTICE (EU AI Act) ---
+# One fixed line under the chat input, shown once for the whole app (not after every answer),
+# so answers themselves stay unchanged.
+AI_NOTICE = "This assistant is AI and can make mistakes. Please check important details in the sources."
+st.markdown(
+    f"""
+    <style>
+    [data-testid="stBottomBlockContainer"] {{ padding-bottom: 2.2rem; }}
+    .ai-notice {{
+        position: fixed; bottom: 0.5rem; left: 0; right: 0;
+        text-align: center; font-size: 0.75rem; opacity: 0.6;
+        z-index: 1000; pointer-events: none;
+    }}
+    </style>
+    <div class="ai-notice">{AI_NOTICE}</div>
+    """,
+    unsafe_allow_html=True,
+)
 
 
 # Display history

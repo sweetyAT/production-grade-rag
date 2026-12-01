@@ -1,6 +1,7 @@
 from app.agents.state import AgentState
 from app.gateway import get_langchain_llm
 import logfire
+from app.services.metrics import record_llm_call
 
 # Groq LLM (gpt-oss-120b) with retries and a gpt-oss-20b fallback — see app/gateway/client.py
 llm = get_langchain_llm(feature="planner")
@@ -45,13 +46,18 @@ def planner_node(state: AgentState):
        - a greeting, thanks or small talk (hi, hello, thanks, ok, great)
        - the user sharing information about themselves (e.g., "my name is Sweety", "I work as a data scientist")
        - a question that can be answered using ONLY the conversation history above (e.g., "what is my name", "what did you just explain?", "can you summarise that?")
-    2. If it is a technical question that requires documentation (Kubernetes, Databricks jobs, cloud and DevOps infrastructure, Intel hardware, networking), output ONE refined search query on a single line.
+    2. If it is a technical question that requires documentation (Kubernetes, Databricks jobs, cloud and DevOps infrastructure, Intel hardware, networking), output ONE refined search query on a single line, written in ENGLISH (translate it if the message is in another language, e.g. German; the documentation and the reranker are English).
     
     Output ONLY 'CONVERSATIONAL' or the search query.
     """
     
     with logfire.span("🧠 Planner Decision"):
-        decision = llm.invoke(prompt).content.strip()
+        result = llm.invoke(prompt)
+        decision = result.content.strip()
+        usage = getattr(result, "usage_metadata", None) or {}
+        meta = getattr(result, "response_metadata", None) or {}
+        record_llm_call("planner", meta.get("model_name", "openai/gpt-oss-120b"),
+                        usage.get("input_tokens", 0), usage.get("output_tokens", 0))
         logfire.info(f"Intent identified: {decision}")
     
     # Tolerant check: gpt-oss sometimes answers "CONVERSATIONAL." or "Conversational"

@@ -1,6 +1,8 @@
 import logfire
 from app.agents.state import AgentState
-from app.gateway import portkey_client, extract_cache_status
+from app.gateway import portkey_client
+from app.services.cache import answer_cache, make_key
+from app.services.metrics import record_cache_hit
 
 NOT_FOUND_ANSWER = (
     "I couldn't find this in the documentation I have access to. "
@@ -18,6 +20,8 @@ Rules:
   briefly which part the documentation does not cover.
 - If the context does not answer the question at all, reply exactly:
   "The documentation I have access to does not cover this."
+- Answer in the language of the USER QUESTION (e.g. German question -> German answer), even though
+  the context is in English; keep commands, field names and code unchanged.
 - Answer directly: no greeting, no introduction, no emojis, no closing offer. Keep it concise.
   Use short lists or code blocks only when the context contains steps or commands.
 - PREVIOUS QUESTIONS are only there to understand follow-up questions; they are not a source of facts."""
@@ -26,8 +30,8 @@ Rules:
 def generate_node(state: AgentState):
     """
     Synthesizes a response using both Documentation Context AND Conversation History.
-    Uses the native Portkey client (not LangChain) so we can read the
-    x-portkey-cache-status response header and surface Cache: Hit in the UI.
+    Uses the Groq client from app/gateway (retries + fallback). Technical answers are cached
+    (app/services/cache.py): a repeated question with the same context skips the LLM call.
     """
     query = state["current_query"]
 
@@ -51,6 +55,7 @@ def generate_node(state: AgentState):
         "{user_msg}"
         """
         llm_messages = [{"role": "user", "content": prompt}]
+        cache_key = None  # conversational answers depend on the full history: not cached
     else:
         logfire.info("Generating technical RAG response.")
 
@@ -88,19 +93,28 @@ def generate_node(state: AgentState):
                 f"USER QUESTION:\n\"{user_msg}\""
             )},
         ]
+        # Same question + same earlier questions + same retrieved context -> same answer
+        cache_key = make_key("answer-v1", STRICT_SYSTEM_PROMPT, previous_questions, user_msg, full_context)
 
     with logfire.span("✍️ LLM Synthesis"):
         try:
-            response = portkey_client.chat.completions.create(
-                messages=llm_messages,
-                temperature=0.1
-            )
-            content = response.choices[0].message.content
-            cache_status = extract_cache_status(response)
-            is_cache_hit = cache_status == "HIT"
+            cached = answer_cache.get(cache_key) if cache_key else None
+            is_cache_hit = cached is not None
+            if is_cache_hit:
+                content = cached
+                record_cache_hit("answer")
+            else:
+                response = portkey_client.chat.completions.create(
+                    messages=llm_messages,
+                    temperature=0.1,
+                    feature="responder",
+                )
+                content = response.choices[0].message.content
+                if cache_key:
+                    answer_cache.set(cache_key, content)
 
             if is_cache_hit:
-                logfire.info("⚡ Gateway Cache Hit — response served from Portkey cache.")
+                logfire.info("⚡ Cache hit — answer served without an LLM call.")
                 plan_update = state["plan"] + ["Cache: Hit ⚡"]
                 status = "Cache hit — instant response."
             else:

@@ -1,0 +1,51 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rag-ui
+  namespace: rag
+  labels: {app: rag-ui}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: rag-ui}
+  template:
+    metadata:
+      labels: {app: rag-ui}
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+      containers:
+        - name: ui
+          image: production-grade-rag:latest
+          imagePullPolicy: IfNotPresent
+          command: ["streamlit", "run", "ui/app.py", "--server.port", "8501",
+                    "--server.address", "0.0.0.0", "--server.fileWatcherType", "none"]
+          ports:
+            - containerPort: 8501
+          envFrom:
+            - configMapRef: {name: rag-config}
+            - secretRef: {name: rag-secrets}
+          env:
+            # Explicit env wins over envFrom, so a BACKEND_URL in your .env (e.g. the Render URL)
+            # cannot override the in-cluster address.
+            - name: BACKEND_URL
+              value: http://rag-api:8000
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {cpu: 500m, memory: 512Mi}
+          readinessProbe:
+            httpGet: {path: /_stcore/health, port: 8501}
+            initialDelaySeconds: 15
+            periodSeconds: 15
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: rag-ui
+  namespace: rag
+spec:
+  selector: {app: rag-ui}
+  ports:
+    - port: 8501
+      targetPort: 8501

@@ -18,8 +18,11 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from app.config import settings
 from app.health import router as health_router
 from app.agents.graph import rag_agent
+from app.agents import memory_admin
 from app.guardrails import initialize_rails, guard
 from app.guardrails.pii import redact_pii, describe as describe_pii
+from app.services import metrics
+from app.services.cache import answer_cache, guard_cache
 
 from pydantic import BaseModel, Field
 from typing import Optional
@@ -52,6 +55,10 @@ def verify_api_key(credentials: HTTPAuthorizationCredentials = Depends(_security
 @app.on_event("startup")
 def startup_event():
     initialize_rails()
+    try:
+        memory_admin.purge_old_conversations(settings.MEMORY_RETENTION_DAYS)
+    except Exception as e:  # never block startup because of the purge
+        logfire.warning(f"⚠️ Retention purge failed: {type(e).__name__}: {e}")
     if not settings.RAG_API_KEY:
         logfire.warning("🔓 RAG_API_KEY is not set — /query is open to anyone. Set it before deploying.")
 
@@ -95,11 +102,38 @@ def search(request: SearchRequest, _api_key: str = Depends(verify_api_key)):
     return {"query": q, **found}
 
 
+@app.delete("/threads/{thread_id}")
+def delete_thread(thread_id: str, _api_key: str = Depends(verify_api_key)):
+    """
+    Right to erasure (GDPR Art. 17): delete the stored conversation memory of one thread.
+    The UI calls this from its "Clear History & Memory" button.
+    """
+    try:
+        memory_admin.delete_conversation(thread_id)
+    except Exception as e:
+        logfire.error(f"❌ Deleting thread failed: {type(e).__name__}: {e}")
+        raise HTTPException(status_code=500, detail="Could not delete the conversation")
+    return {"deleted": thread_id}
+
+
+@app.get("/stats")
+def get_stats(_api_key: str = Depends(verify_api_key)):
+    """Running latency / token / cost totals and cache sizes since the last restart."""
+    return {
+        **metrics.stats(),
+        "cache_enabled": settings.CACHE_ENABLED,
+        "cache_entries": {"guard": len(guard_cache), "answer": len(answer_cache)},
+    }
+
+
 @app.post("/query")
 def query(request: QueryRequest, _api_key: str = Depends(verify_api_key)):
     """
     Executes the LangGraph RAG flow with memory using a POST request.
+    The response includes per-request metrics (latency, LLM calls, tokens, estimated cost, cache hits).
     """
+    request_metrics = metrics.start_request()
+
     # PII redaction: mask e-mails, phone numbers, IBANs, card numbers and API keys before the
     # question reaches the guardrail LLM, the RAG pipeline, the conversation memory or the logs
     q, pii_found = redact_pii(request.q)
@@ -124,12 +158,16 @@ def query(request: QueryRequest, _api_key: str = Depends(verify_api_key)):
         rail_fired, rail_response = guard(q)
         if rail_fired:
             logfire.info(f"🛡️ Request blocked by guardrails | thread={thread_id}")
+            summary = metrics.finish_request(request_metrics)
+            logfire.info("📊 Request metrics", **{k: v for k, v in summary.items() if k != "calls"})
             return {
                 "question": q,
                 "answer": rail_response,
-                "thought_process": pii_steps + ["Intent: Guardrails Fired", "Retrieval: Skipped"],
+                "thought_process": pii_steps + ["Intent: Guardrails Fired", "Retrieval: Skipped",
+                                                metrics.describe(summary)],
                 "status": "Blocked by guardrails.",
-                "sources": []
+                "sources": [],
+                "metrics": summary,
             }
 
         # Gate 2: LangGraph RAG pipeline
@@ -141,10 +179,13 @@ def query(request: QueryRequest, _api_key: str = Depends(verify_api_key)):
         if answer_pii:
             pii_steps = pii_steps + [describe_pii(answer_pii) + " (answer)"]
 
+        summary = metrics.finish_request(request_metrics)
+        logfire.info("📊 Request metrics", **{k: v for k, v in summary.items() if k != "calls"})
         return {
             "question": q,
             "answer": answer,
-            "thought_process": pii_steps + (final_output.get("plan") or []),
+            "metrics": summary,
+            "thought_process": pii_steps + (final_output.get("plan") or []) + [metrics.describe(summary)],
             "status": final_output.get("status"),
             "sources": final_output.get("documents", [])
         }

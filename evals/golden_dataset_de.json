@@ -1,0 +1,13 @@
+{
+  "description": "German versions of five English golden questions (same ids) plus one unanswerable German question. The documentation is English; this checks that German users get the same retrieval and a German answer.",
+  "questions": [
+    {"id": 4,  "question_de": "Was ist der Unterschied zwischen HPA und VPA in Kubernetes?"},
+    {"id": 5,  "question_de": "Wie installiert man den Metrics Server für die automatische Skalierung von Pods in Kubernetes?"},
+    {"id": 10, "question_de": "Welche Werte sind für die Restart-Policy eines Pods in einem Kubernetes-Job erlaubt?"},
+    {"id": 11, "question_de": "Was bedeuten die Felder completions und parallelism in der Spezifikation eines Kubernetes-Jobs?"},
+    {"id": 14, "question_de": "Mit welchem kubectl-Befehl prüft man den Status eines laufenden Kubernetes-Jobs?"}
+  ],
+  "unanswerable": [
+    {"question_de": "Wie hoch ist der aktuelle Leitzins der Europäischen Zentralbank?"}
+  ]
+}

@@ -1,0 +1,15 @@
+# Non-secret settings. Secrets (API keys, NEON_DB_URL, RAG_API_KEY) come from the
+# `rag-secrets` Secret, created from your .env file (see k8s/README.md); never commit them.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: rag-config
+  namespace: rag
+data:
+  NEMO_LAYER: "false"
+  HYBRID_SEARCH: "false"
+  CACHE_ENABLED: "true"
+  MEMORY_RETENTION_DAYS: "30"
+  RERANK_SCORE_THRESHOLD: "0.5"
+  LOGFIRE_SEND_TO_LOGFIRE: "if-token-present"
+  LANGSMITH_TRACING: "false"
