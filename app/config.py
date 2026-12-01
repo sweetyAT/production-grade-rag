@@ -49,6 +49,9 @@ class Settings:
     # Layer 2 (NeMo) costs up to 3 extra Groq calls per question and rarely fires with gpt-oss.
     # Off by default to stay within Groq free-tier limits; set NEMO_LAYER=true in .env to enable.
     NEMO_LAYER = os.getenv("NEMO_LAYER", "false").strip().lower() == "true"
+    # NeMo "self check output" rail on every generated answer (app/guardrails/output_rail.py).
+    # One extra LLM call per answer; off by default (memory on Render's free tier).
+    NEMO_OUTPUT_RAIL = os.getenv("NEMO_OUTPUT_RAIL", "false").strip().lower() == "true"
 
     # --- CACHE (repeated questions answered without a Groq call, see app/services/cache.py) ---
     CACHE_ENABLED = os.getenv("CACHE_ENABLED", "true").strip().lower() == "true"

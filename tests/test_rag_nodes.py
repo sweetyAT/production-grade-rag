@@ -67,7 +67,7 @@ def test_responder_skips_llm_without_context(monkeypatch):
     def must_not_be_called(*a, **k):
         raise AssertionError("LLM must not be called when there is no context")
 
-    monkeypatch.setattr(responder.portkey_client.chat.completions, "create", must_not_be_called)
+    monkeypatch.setattr(responder.llm_client.chat.completions, "create", must_not_be_called)
     out = responder.generate_node(state(documents=[]))
     assert out["final_answer"] == responder.NOT_FOUND_ANSWER
     assert "LLM: Skipped (no relevant context)" in out["plan"]
@@ -99,7 +99,7 @@ def test_responder_uses_system_prompt_and_only_previous_questions(monkeypatch):
         msg = SimpleNamespace(content="short answer")
         return SimpleNamespace(choices=[SimpleNamespace(message=msg)])
 
-    monkeypatch.setattr(responder.portkey_client.chat.completions, "create", fake_create)
+    monkeypatch.setattr(responder.llm_client.chat.completions, "create", fake_create)
     st = {
         "messages": [
             {"role": "user", "content": "How do CronJobs work?"},

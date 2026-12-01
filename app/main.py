@@ -21,6 +21,7 @@ from app.agents.graph import rag_agent
 from app.agents import memory_admin
 from app.guardrails import initialize_rails, guard
 from app.guardrails.pii import redact_pii, describe as describe_pii
+from app.guardrails import output_rail
 from app.services import metrics
 from app.services.cache import answer_cache, guard_cache
 
@@ -55,6 +56,10 @@ def verify_api_key(credentials: HTTPAuthorizationCredentials = Depends(_security
 @app.on_event("startup")
 def startup_event():
     initialize_rails()
+    try:
+        output_rail.initialize_output_rail()
+    except Exception as e:  # the app still works without the output rail
+        logfire.error(f"❌ NeMo output rail could not be initialised: {type(e).__name__}: {e}")
     try:
         memory_admin.purge_old_conversations(settings.MEMORY_RETENTION_DAYS)
     except Exception as e:  # never block startup because of the purge
@@ -174,8 +179,16 @@ def query(request: QueryRequest, _api_key: str = Depends(verify_api_key)):
         # Run the graph synchronously to preserve Logfire context variables
         final_output = rag_agent.invoke(initial_state, config=config)
 
-        # Output side: mask personal data the LLM might repeat or produce
-        answer, answer_pii = redact_pii(final_output.get("final_answer"))
+        # Output side 1: NeMo self-check rail (optional, NEMO_OUTPUT_RAIL=true)
+        raw_answer = final_output.get("final_answer")
+        rail_steps = []
+        llm_skipped = any(str(s).startswith("LLM: Skipped") for s in (final_output.get("plan") or []))
+        if output_rail.is_active() and not llm_skipped:
+            blocked, raw_answer = output_rail.check_answer(q, raw_answer)
+            rail_steps = ["Output rail (NeMo): blocked" if blocked else "Output rail (NeMo): passed"]
+
+        # Output side 2: mask personal data the LLM might repeat or produce
+        answer, answer_pii = redact_pii(raw_answer)
         if answer_pii:
             pii_steps = pii_steps + [describe_pii(answer_pii) + " (answer)"]
 
@@ -185,7 +198,7 @@ def query(request: QueryRequest, _api_key: str = Depends(verify_api_key)):
             "question": q,
             "answer": answer,
             "metrics": summary,
-            "thought_process": pii_steps + (final_output.get("plan") or []) + [metrics.describe(summary)],
+            "thought_process": pii_steps + (final_output.get("plan") or []) + rail_steps + [metrics.describe(summary)],
             "status": final_output.get("status"),
             "sources": final_output.get("documents", [])
         }

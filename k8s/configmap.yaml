@@ -7,6 +7,7 @@ metadata:
   namespace: rag
 data:
   NEMO_LAYER: "false"
+  NEMO_OUTPUT_RAIL: "false"        # "true" = NeMo self-check on every answer (check pod memory with kubectl top)
   HYBRID_SEARCH: "false"
   CACHE_ENABLED: "true"
   MEMORY_RETENTION_DAYS: "30"

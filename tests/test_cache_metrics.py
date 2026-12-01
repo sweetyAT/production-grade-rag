@@ -72,7 +72,7 @@ def test_second_identical_question_is_served_from_cache(monkeypatch, cache_on):
         calls.append(1)
         return _groq_reply("OnFailure or Never.")
 
-    monkeypatch.setattr(responder.portkey_client.chat.completions, "create", fake_create)
+    monkeypatch.setattr(responder.llm_client.chat.completions, "create", fake_create)
     first = responder.generate_node(_technical_state())
     second = responder.generate_node(_technical_state())
 
@@ -83,7 +83,7 @@ def test_second_identical_question_is_served_from_cache(monkeypatch, cache_on):
 
 def test_different_context_is_not_a_cache_hit(monkeypatch, cache_on):
     calls = []
-    monkeypatch.setattr(responder.portkey_client.chat.completions, "create",
+    monkeypatch.setattr(responder.llm_client.chat.completions, "create",
                         lambda messages, **kw: calls.append(1) or _groq_reply("x"))
     responder.generate_node(_technical_state())
     other = _technical_state()

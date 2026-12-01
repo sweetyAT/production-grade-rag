@@ -1,14 +1,12 @@
 """
-LLM gateway (direct Groq version, no Portkey).
+LLM gateway: one place that decides which model answers.
 
-Same public names as the Portkey version, so planner.py and responder.py
-work unchanged:
-  - portkey_client.chat.completions.create(messages=..., temperature=...)
-  - get_langchain_llm(feature=...)
-  - extract_cache_status(response)
+  - llm_client.chat.completions.create(messages=..., feature=...)  used by the responder
+  - get_langchain_llm(feature=...)                                  used by the planner
 
-Reliability features kept: automatic retries (Groq SDK) and a fallback
-from gpt-oss-120b (primary key) to gpt-oss-20b (fallback key) when the primary call fails.
+LLM_PROVIDER=groq (default): gpt-oss-120b on the primary key with automatic retries (Groq SDK) and a
+fallback to gpt-oss-20b on the fallback key. LLM_PROVIDER=ollama: a local model, no fallback.
+Every call records its token usage for the per-request metrics.
 """
 import logfire
 from groq import Groq
@@ -86,8 +84,7 @@ class _GatewayClient:
         self.chat = _Chat()
 
 
-# Kept the old name so responder.py does not need to change
-portkey_client = _GatewayClient()
+llm_client = _GatewayClient()
 
 
 def get_langchain_llm(feature: str = "rag"):
@@ -100,8 +97,3 @@ def get_langchain_llm(feature: str = "rag"):
     primary = ChatGroq(api_key=_PRIMARY_KEY, model=PRIMARY_MODEL, temperature=0, max_retries=2)
     fallback = ChatGroq(api_key=_FALLBACK_KEY, model=FALLBACK_MODEL, temperature=0, max_retries=2)
     return primary.with_fallbacks([fallback])
-
-
-def extract_cache_status(response) -> str:
-    """No gateway cache without Portkey, so every response is a cache miss."""
-    return "MISS"

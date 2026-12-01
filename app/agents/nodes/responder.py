@@ -1,6 +1,6 @@
 import logfire
 from app.agents.state import AgentState
-from app.gateway import portkey_client
+from app.gateway import llm_client
 from app.services.cache import answer_cache, make_key
 from app.services.metrics import record_cache_hit
 
@@ -104,7 +104,7 @@ def generate_node(state: AgentState):
                 content = cached
                 record_cache_hit("answer")
             else:
-                response = portkey_client.chat.completions.create(
+                response = llm_client.chat.completions.create(
                     messages=llm_messages,
                     temperature=0.1,
                     feature="responder",
