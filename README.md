@@ -24,6 +24,7 @@ evaluation, observability, data protection, cost tracking, CI and deployment on 
 | Noise in the context sent to the LLM (15 golden questions, top 5 chunks) | 0% | 0% |
 | Live pipeline run (15 golden questions) | — | 15/15 answered |
 | RAGAS (faithfulness, answer relevancy, context precision/recall, answer correctness) | *pending* | *pending* |
+| Latency (15 golden questions, server-side) | — | *pending* (p50 / p95, slowest stage) |
 | Kubernetes (kind, local) | — | API and UI pods ready; answered end to end (top score 1.00, 3 LLM calls, ~2,650 tokens, ~14.7 s) |
 
 Details and how to reproduce: [DOCS/evaluation.md](DOCS/evaluation.md).
@@ -89,7 +90,8 @@ More detail: [DOCS/architecture_diagrams.md](DOCS/architecture_diagrams.md)
 - EU AI Act transparency: the chat UI permanently states that answers are AI-generated and can be wrong.
 
 **Cost, latency and operations**
-- Per-request metrics (latency, LLM calls, tokens, estimated cost) and `GET /stats`.
+- Per-request metrics: server-side latency with per-stage times (guardrails, planner, search, rerank, responder,
+  output rail), LLM calls, tokens and estimated cost; `GET /stats` adds p50/p95 latency and average stage times.
 - In-memory cache for repeated questions and guardrail checks.
 - Groq client with retries and a fallback model on a second key.
 - `/health` and `/ready` endpoints, bearer-token authentication, persistent conversation memory in Postgres (Neon).
@@ -98,7 +100,7 @@ More detail: [DOCS/architecture_diagrams.md](DOCS/architecture_diagrams.md)
 **Deployment and engineering**
 - Docker image for API and UI, Docker Compose, live deployment on Render and Streamlit Community Cloud.
 - Kubernetes manifests (`k8s/`): probes, resource limits, non-root user, HPA; run end to end on a local kind cluster.
-- 90 pytest tests with all external services mocked; GitHub Actions runs them and the Docker build on every push.
+- 94 pytest tests with all external services mocked; GitHub Actions runs them and the Docker build on every push.
 
 **Integration and evaluation**
 - MCP server (`search_docs`, `ask_docs`, `api_status`), tested in VS Code Copilot Chat. See [DOCS/mcp.md](DOCS/mcp.md).

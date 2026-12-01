@@ -2,7 +2,7 @@ import logfire
 from app.agents.state import AgentState
 from app.gateway import llm_client
 from app.services.cache import answer_cache, make_key
-from app.services.metrics import record_cache_hit
+from app.services.metrics import record_cache_hit, stage
 
 NOT_FOUND_ANSWER = (
     "I couldn't find this in the documentation I have access to. "
@@ -96,7 +96,7 @@ def generate_node(state: AgentState):
         # Same question + same earlier questions + same retrieved context -> same answer
         cache_key = make_key("answer-v1", STRICT_SYSTEM_PROMPT, previous_questions, user_msg, full_context)
 
-    with logfire.span("✍️ LLM Synthesis"):
+    with stage("responder"), logfire.span("✍️ LLM Synthesis"):
         try:
             cached = answer_cache.get(cache_key) if cache_key else None
             is_cache_hit = cached is not None

@@ -153,3 +153,50 @@ def test_query_returns_metrics_and_stats(monkeypatch):
     stats = client.get("/stats").json()
     assert stats["requests"] == before + 1
     assert "cache_entries" in stats
+
+
+def test_stage_timing_and_percentiles():
+    import time as _t
+    m = metrics.start_request()
+    with metrics.stage("planner"):
+        _t.sleep(0.02)
+    with metrics.stage("planner"):          # same stage twice -> added up
+        _t.sleep(0.01)
+    with metrics.stage("search"):
+        pass
+    s = metrics.finish_request(m)
+    assert s["stages_ms"]["planner"] >= 25
+    assert "search" in s["stages_ms"]
+    assert s["latency_ms"] >= s["stages_ms"]["planner"] - 1   # both rounded to whole ms
+
+
+def test_stage_outside_request_is_noop():
+    metrics._current.set(None)
+    with metrics.stage("planner"):
+        pass   # must not raise
+
+
+def test_percentile_nearest_rank():
+    values = list(range(1, 101))            # 1..100
+    assert metrics.percentile(values, 50) == 50
+    assert metrics.percentile(values, 95) == 95
+    assert metrics.percentile([], 95) == 0
+    assert metrics.percentile([7], 95) == 7
+
+
+def test_stats_reports_percentiles_and_stage_averages(monkeypatch):
+    monkeypatch.setattr(main, "guard", lambda q: (False, None))
+
+    class FakeAgent:
+        def invoke(self, state, config=None):
+            with metrics.stage("responder"):
+                pass
+            return {"final_answer": "ok", "plan": ["Start"], "status": "ok", "documents": []}
+
+    monkeypatch.setattr(main, "rag_agent", FakeAgent())
+    client = TestClient(main.app)
+    body = client.post("/query", json={"q": "How do CronJobs work?"}).json()
+    assert {"guardrails", "responder"} <= set(body["metrics"]["stages_ms"])
+    stats = client.get("/stats").json()
+    assert stats["p95_latency_ms"] >= stats["p50_latency_ms"] >= 0
+    assert "responder" in stats["avg_stage_ms"]

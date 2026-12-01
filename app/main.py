@@ -160,7 +160,8 @@ def query(request: QueryRequest, _api_key: str = Depends(verify_api_key)):
     
     try:
         # Gate 1: Guardrails — LLM classifier (layer 1) + optional NeMo (layer 2), see app/guardrails/rails.py
-        rail_fired, rail_response = guard(q)
+        with metrics.stage("guardrails"):
+            rail_fired, rail_response = guard(q)
         if rail_fired:
             logfire.info(f"🛡️ Request blocked by guardrails | thread={thread_id}")
             summary = metrics.finish_request(request_metrics)
@@ -184,7 +185,8 @@ def query(request: QueryRequest, _api_key: str = Depends(verify_api_key)):
         rail_steps = []
         llm_skipped = any(str(s).startswith("LLM: Skipped") for s in (final_output.get("plan") or []))
         if output_rail.is_active() and not llm_skipped:
-            blocked, raw_answer = output_rail.check_answer(q, raw_answer)
+            with metrics.stage("output_rail"):
+                blocked, raw_answer = output_rail.check_answer(q, raw_answer)
             rail_steps = ["Output rail (NeMo): blocked" if blocked else "Output rail (NeMo): passed"]
 
         # Output side 2: mask personal data the LLM might repeat or produce

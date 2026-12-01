@@ -3,6 +3,7 @@ from app.agents.state import AgentState
 from app.config import settings
 from app.services.retrieval.qdrant_service import search_enterprise_knowledge
 from app.services.retrieval.ranking_service import rerank_with_scores
+from app.services.metrics import stage
 
 
 def retrieve_node(state: AgentState):
@@ -18,12 +19,13 @@ def retrieve_node(state: AgentState):
 
     with logfire.span("🔍 Knowledge Retrieval"):
         logfire.info(f"Searching Qdrant for: {query}")
-        raw_results = search_enterprise_knowledge(query, limit=15)
+        with stage("search"):  # embedding + Qdrant (+ BM25 if hybrid)
+            raw_results = search_enterprise_knowledge(query, limit=15)
         logfire.info(f"Retrieved {len(raw_results)} candidates from Vector DB")
 
         doc_contents = [doc["content"] for doc in raw_results]
 
-        with logfire.span("⚖️ Semantic Reranking"):
+        with stage("rerank"), logfire.span("⚖️ Semantic Reranking"):
             ranked = rerank_with_scores(query, doc_contents, top_n=5)
             logfire.info("Reranking complete. Kept top 5 most relevant chunks.")
 

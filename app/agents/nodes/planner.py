@@ -1,7 +1,7 @@
 from app.agents.state import AgentState
 from app.gateway import get_langchain_llm
 import logfire
-from app.services.metrics import record_llm_call
+from app.services.metrics import record_llm_call, stage
 
 # Groq LLM (gpt-oss-120b) with retries and a gpt-oss-20b fallback — see app/gateway/client.py
 llm = get_langchain_llm(feature="planner")
@@ -51,7 +51,7 @@ def planner_node(state: AgentState):
     Output ONLY 'CONVERSATIONAL' or the search query.
     """
     
-    with logfire.span("🧠 Planner Decision"):
+    with stage("planner"), logfire.span("🧠 Planner Decision"):
         result = llm.invoke(prompt)
         decision = result.content.strip()
         usage = getattr(result, "usage_metadata", None) or {}
