@@ -5,6 +5,19 @@ import logfire
 # Groq LLM (gpt-oss-120b) with retries and a gpt-oss-20b fallback — see app/gateway/client.py
 llm = get_langchain_llm(feature="planner")
 
+
+def clean_search_query(text: str) -> str:
+    """
+    Tidy the planner's search query: keep the first non-empty line and drop an exact
+    repetition (gpt-oss sometimes returns the same query twice back to back, e.g. "AB" + "AB").
+    """
+    lines = [l.strip() for l in text.strip().splitlines() if l.strip()]
+    query = lines[0] if lines else ""
+    n = len(query)
+    if n >= 2 and n % 2 == 0 and query[: n // 2] == query[n // 2 :]:
+        query = query[: n // 2]
+    return query.strip().strip('"').strip()
+
 def planner_node(state: AgentState):
     """
     The Planner determines if a search is needed based on the ENTIRE conversation.
@@ -32,7 +45,7 @@ def planner_node(state: AgentState):
        - a greeting, thanks or small talk (hi, hello, thanks, ok, great)
        - the user sharing information about themselves (e.g., "my name is Sweety", "I work as a data scientist")
        - a question that can be answered using ONLY the conversation history above (e.g., "what is my name", "what did you just explain?", "can you summarise that?")
-    2. If it is a technical question that requires documentation (Kubernetes, Databricks jobs, cloud and DevOps infrastructure, Intel hardware, networking), output a refined search query.
+    2. If it is a technical question that requires documentation (Kubernetes, Databricks jobs, cloud and DevOps infrastructure, Intel hardware, networking), output ONE refined search query on a single line.
     
     Output ONLY 'CONVERSATIONAL' or the search query.
     """
@@ -50,8 +63,9 @@ def planner_node(state: AgentState):
             "plan": ["Intent: Conversational/Memory", "Retrieval: Skipped"]
         }
     
+    query = clean_search_query(decision) or user_message
     return {
-        "current_query": decision,
-        "status": f"Technical research needed. Searching for: {decision}",
-        "plan": ["Intent: Technical", f"Search Term: {decision}"]
+        "current_query": query,
+        "status": f"Technical research needed. Searching for: {query}",
+        "plan": ["Intent: Technical", f"Search Term: {query}"]
     }

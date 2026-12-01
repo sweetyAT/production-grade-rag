@@ -71,3 +71,21 @@ def test_responder_skips_llm_without_context(monkeypatch):
     out = responder.generate_node(state(documents=[]))
     assert out["final_answer"] == responder.NOT_FOUND_ANSWER
     assert "LLM: Skipped (no relevant context)" in out["plan"]
+
+
+@pytest.mark.parametrize("raw, expected", [
+    ("Databricks job failure handling.Databricks job failure handling.", "Databricks job failure handling."),
+    ("CronJob restart policy\nCronJob restart policy", "CronJob restart policy"),
+    ('"Kubernetes Job backoffLimit"', "Kubernetes Job backoffLimit"),
+    ("Kubernetes CronJob schedule", "Kubernetes CronJob schedule"),
+])
+def test_clean_search_query_removes_repetition(raw, expected):
+    assert planner.clean_search_query(raw) == expected
+
+
+def test_planner_uses_cleaned_query(monkeypatch):
+    monkeypatch.setattr(planner, "llm", SimpleNamespace(
+        invoke=lambda p: SimpleNamespace(content="Job retries.Job retries.")))
+    out = planner.planner_node(state())
+    assert out["current_query"] == "Job retries."
+    assert out["plan"][1] == "Search Term: Job retries."
