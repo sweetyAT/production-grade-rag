@@ -19,6 +19,7 @@ noise-robustness test), unit tests with continuous integration, and a Docker set
 | Unanswerable questions (not covered by any document) | LLM answered from its own knowledge | Answered with "not found in the documentation", LLM call skipped |
 | Noise in the context sent to the LLM (15 golden questions, top 5 chunks) | 0% | 0% |
 | Live pipeline run (15 golden questions) | — | 15/15 answered |
+| Kubernetes (kind, local) | — | API and UI pods ready; question answered end to end (top score 1.00, 3 LLM calls, ~2,650 tokens, ~14.7 s) |
 | RAGAS (faithfulness, answer relevancy, context precision/recall, answer correctness) | *pending* | *pending* |
 
 **How the relevance threshold was chosen** (`evals/noise_eval.py`): for the 15 answerable questions
@@ -113,7 +114,7 @@ More detail: [DOCS/architecture_diagrams.md](DOCS/architecture_diagrams.md)
 - **Local model option (`LLM_PROVIDER=ollama`)**: all LLM calls (guardrail, planner, responder) can run
   on a local Ollama model through its OpenAI-compatible API, so questions never leave the machine.
 - **Kubernetes manifests** (`k8s/`): API and UI Deployments with liveness/readiness probes, resource
-  limits, non-root user, a HorizontalPodAutoscaler and secrets created from `.env`; tested locally with kind.
+  limits, non-root user, a HorizontalPodAutoscaler and secrets created from `.env`; run end to end on a local kind cluster.
 - **Containerisation**: one Docker image for API and UI, run together with Docker Compose
   (health check, non-root user, secrets passed at runtime).
 - **MCP server**: the assistant is available as tools for MCP clients such as VS Code (Copilot) or Claude Desktop:

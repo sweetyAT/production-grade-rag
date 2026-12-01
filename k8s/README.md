@@ -50,7 +50,19 @@ kubectl get hpa -n rag
 Update after a code change: rebuild, `kind load docker-image ...` again, then
 `kubectl rollout restart deployment/rag-api deployment/rag-ui -n rag`.
 
+Pause / resume the cluster: `docker stop rag-control-plane` / `docker start rag-control-plane`.
 Clean up: `kind delete cluster --name rag`.
+
+## Troubleshooting
+
+- **The browser shows an old version of the app or `kubectl port-forward` fails with "address already in use"**:
+  something else holds port 8000 or 8501, often the Docker Compose containers, which Docker Desktop
+  restarts automatically, or a local uvicorn/Streamlit. Check with
+  `Get-NetTCPConnection -LocalPort 8000,8501 -State Listen`, stop them (`docker compose down`, Ctrl+C),
+  then start the port-forwards again.
+- **Did the question reach the cluster?** `kubectl logs deploy/rag-api -n rag | Select-String "POST"`.
+- **Pod not ready:** `kubectl describe pod -n rag <pod>` shows failing probes; `/ready` fails if Qdrant
+  or a required key is missing in the `rag-secrets` Secret.
 
 If a value in `.env` contains quotes, remove them before creating the Secret
 (`--from-env-file` takes values literally).
