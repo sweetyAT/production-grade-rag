@@ -74,8 +74,16 @@ More detail: [DOCS/architecture_diagrams.md](DOCS/architecture_diagrams.md)
 - **Agentic RAG pipeline with LangGraph**: planner, retriever and responder nodes with conditional
   routing (conversational vs. technical) and per-thread conversation memory.
 - **Two-stage retrieval**: vector search (top 15) followed by local cross-encoder reranking with FlashRank (top 5).
+- **Hybrid search (optional, `HYBRID_SEARCH=true`)**: adds BM25 keyword search so exact terms such as
+  `backoffLimit` or `concurrencyPolicy` are found even when the embedding misses them; vector and keyword
+  results are combined with Reciprocal Rank Fusion before reranking. The keyword index is built in memory
+  from the chunks in Qdrant, so no re-indexing is needed. Off by default so its effect can be measured
+  separately with the evaluation suite.
 - **Relevance threshold**: questions whose best reranked chunk scores below 0.5 get a
   "not found in the documentation" answer without an LLM call.
+- **German questions on English documents**: the planner writes the search query in English (the
+  embeddings work across languages, but the FlashRank reranker is English-only) and the responder answers
+  in the user's language; checked with `evals/german_eval.py` (German versions of five golden questions).
 - **Context-only answers**: the responder prompt allows only statements supported by the retrieved
   chunks. If the chunks are on topic but do not contain the answer, it replies that the documentation
   does not cover it instead of answering from the model's general knowledge.
@@ -86,24 +94,35 @@ More detail: [DOCS/architecture_diagrams.md](DOCS/architecture_diagrams.md)
   (e.g. `[EMAIL]`) in the question before it reaches the LLM, the memory or the logs, and in the answer
   before it is returned. Rule-based with checksums (IBAN mod-97, Luhn), so technical values such as
   ports, versions and cron schedules are left unchanged and no LLM call is needed.
+- **Caching and cost/latency metrics**: repeated questions (same question, same earlier questions,
+  same retrieved context) and repeated guardrail checks are answered from an in-memory cache without
+  a Groq call. Every `/query` response includes latency, number of LLM calls, input/output tokens and an
+  estimated cost at Groq's list prices; `GET /stats` returns running totals since the last restart.
 - **LLM client with retries and fallback**: direct Groq client using `gpt-oss-120b`, falling back to
   `gpt-oss-20b` on a second key.
 - **FastAPI backend and Streamlit chat UI**, with the steps taken and source chunks returned for every answer.
+  The UI shows a permanent notice that answers are AI-generated and can contain mistakes (EU AI Act transparency).
+- **GDPR features**: `DELETE /threads/{id}` (right to erasure, also used by the UI's clear button), automatic
+  deletion of conversations after `MEMORY_RETENTION_DAYS`, and a data-flow table (see *Data protection*).
 - **Persistent conversation memory** in PostgreSQL (Neon) via LangGraph's Postgres checkpointer, with an
   in-memory fallback if the database is unreachable.
 - **Production endpoints and access control**: `/health` (liveness), `/ready` (checks Qdrant and required
   keys without calling the LLM) and optional bearer-token authentication for `/query` (`RAG_API_KEY`).
 - **Cloud deployment**: the API runs as a Docker container on Render, the chat UI on Streamlit Community
   Cloud; secrets are set in each platform, and the UI authenticates to the API with a bearer token.
+- **Local model option (`LLM_PROVIDER=ollama`)**: all LLM calls (guardrail, planner, responder) can run
+  on a local Ollama model through its OpenAI-compatible API, so questions never leave the machine.
+- **Kubernetes manifests** (`k8s/`): API and UI Deployments with liveness/readiness probes, resource
+  limits, non-root user, a HorizontalPodAutoscaler and secrets created from `.env`; tested locally with kind.
 - **Containerisation**: one Docker image for API and UI, run together with Docker Compose
   (health check, non-root user, secrets passed at runtime).
 - **MCP server**: the assistant is available as tools for MCP clients such as VS Code (Copilot) or Claude Desktop:
   `search_docs` (passages with source and relevance score, no LLM call, via a new `/search` endpoint),
   `ask_docs` (full RAG answer) and `api_status`. It is a thin HTTP client of the API, so it works
   with the local or the deployed backend. Tested in VS Code Copilot Chat (Agent mode) with all three tools.
-- **Automated tests and CI**: 56 pytest tests (API health and authentication, guardrail classification,
+- **Automated tests and CI**: 84 pytest tests (API health and authentication, guardrail classification,
   planner routing, relevance threshold, not-found answer, chunking, `/search` endpoint, MCP tools,
-  PII redaction) with all external services mocked;
+  PII redaction, caching and metrics, hybrid search, GDPR deletion, LLM provider switch) with all external services mocked;
   GitHub Actions runs them and checks the Docker build on every push.
 - **Observability with Logfire**: traces for ingestion, guardrails, planning, retrieval, reranking and generation.
 - **Evaluation suite**: golden dataset (15 RAG questions, 6 guardrail cases), RAGAS metrics with an
@@ -117,19 +136,20 @@ More detail: [DOCS/architecture_diagrams.md](DOCS/architecture_diagrams.md)
 | Area | Tools |
 |---|---|
 | Orchestration | LangGraph, LangChain |
-| LLMs | Groq: `openai/gpt-oss-120b` (planner, responder), `openai/gpt-oss-20b` (guardrail classifier, fallback, RAGAS judge) |
+| LLMs | Groq: `openai/gpt-oss-120b` (planner, responder), `openai/gpt-oss-20b` (guardrail classifier, fallback, RAGAS judge); optional local models via Ollama |
 | Embeddings | Google Gemini `gemini-embedding-2-preview` |
 | Vector database | Qdrant Cloud |
+| Retrieval | Vector search, optional BM25 keyword search fused with Reciprocal Rank Fusion |
 | Reranking | FlashRank (`ms-marco-TinyBERT-L-2-v2`, runs locally) |
-| Guardrails | LLM intent classifier + NVIDIA NeMo Guardrails (optional) |
+| Guardrails / privacy | LLM intent classifier, NVIDIA NeMo Guardrails (optional), rule-based PII redaction |
 | Backend / UI | FastAPI, Streamlit |
 | Conversation memory | PostgreSQL (Neon), LangGraph `PostgresSaver` |
-| Containers | Docker, Docker Compose |
+| Containers | Docker, Docker Compose, Kubernetes (kind, Kustomize, HPA) |
 | Hosting | Render (API), Streamlit Community Cloud (UI) |
 | Testing / CI | pytest, GitHub Actions |
 | Tool integration | Model Context Protocol (MCP Python SDK v2) |
 | Observability | Pydantic Logfire |
-| Evaluation | RAGAS, custom guardrail and noise evaluations |
+| Evaluation | RAGAS, custom guardrail, noise and German-language evaluations |
 | Document parsing | pypdf, pdfplumber, unstructured, BeautifulSoup |
 
 ---
@@ -138,26 +158,50 @@ More detail: [DOCS/architecture_diagrams.md](DOCS/architecture_diagrams.md)
 
 ```
 app/
-├── main.py                  FastAPI app: auth, guardrails gate, LangGraph pipeline
+├── main.py                  FastAPI app: auth, PII redaction, guardrails gate, LangGraph pipeline,
+│                            /query, /search, /stats
 ├── health.py                /health and /ready endpoints
-├── config.py                Settings (keys, collection, threshold, NeMo switch)
-├── agents/                  LangGraph graph, state and nodes (planner, retriever, responder)
+├── config.py                Settings (keys, collection, threshold, NeMo, hybrid search and cache switches)
+├── agents/                  LangGraph graph, state, nodes (planner, retriever, responder), memory_admin.py (GDPR)
 ├── gateway/client.py        Groq client with retries and fallback
-├── guardrails/              classifier.py (layer 1), rails.py + colang_rules.py (NeMo, layer 2)
+├── guardrails/              classifier.py (layer 1), rails.py + colang_rules.py (NeMo, layer 2), pii.py
 ├── ingestion/               loaders, chunker, processor (ingestion CLI)
-└── services/retrieval/      Gemini embeddings, Qdrant search, FlashRank reranking
+├── services/cache.py        In-memory cache for repeated questions and guardrail checks
+├── services/metrics.py      Per-request latency, token and cost metrics
+└── services/retrieval/      Gemini embeddings, Qdrant search, BM25 keyword search (hybrid), FlashRank reranking
 ui/app.py                    Streamlit chat UI
 evals/
 ├── app.py                   Streamlit evaluation dashboard (live pipeline, guardrails, RAGAS)
 ├── golden_dataset.json      15 RAG questions with reference answers + 6 guardrail cases
 ├── pipeline.py, guardrails_eval.py, metrics.py
+├── run_ragas.py             Resumable RAGAS run (CLI)
+├── german_eval.py           German questions vs. English originals (golden_dataset_de.json)
 └── noise_eval.py            Noise-robustness and threshold evaluation
 mcp_server/server.py         MCP server (search_docs, ask_docs, api_status)
 tests/                       Unit tests (external services mocked)
 .github/workflows/ci.yml     CI: tests + Docker build on every push
+k8s/                         Kubernetes manifests (kind), see k8s/README.md
 DOCS/                        Architecture diagrams
 Dockerfile, docker-compose.yml, requirements-docker.txt
 ```
+
+---
+
+## Data protection (GDPR / DSGVO)
+
+| Data | Where it goes / is stored | How long |
+|---|---|---|
+| Question text | PII-redacted first (`[EMAIL]`, `[PHONE]`, `[IBAN]`, `[CARD]`, `[SECRET]`); then sent to Groq (LLM) and Google Gemini (query embedding) | Not stored by this app beyond the items below; provider retention per their API terms |
+| Conversation memory | Postgres (Neon) per `thread_id`, redacted text only | Deleted on request (`DELETE /threads/{id}`, also the UI's "Clear History & Memory" button) and automatically after `MEMORY_RETENTION_DAYS` (default 30) |
+| Answer cache | In memory of the API process | At most `CACHE_TTL_SECONDS` (default 1 hour), emptied on every restart |
+| Traces | Logfire (EU region), redacted question text and pipeline steps | According to the Logfire project's retention setting |
+| Documents | Qdrant Cloud (chunks + embeddings) | Until re-ingested or deleted |
+
+- **Right to erasure (Art. 17):** `DELETE /threads/{thread_id}` removes all stored checkpoints of a conversation.
+- **Storage limitation (Art. 5):** conversations whose last message is older than `MEMORY_RETENTION_DAYS` are deleted at API startup.
+- **Data minimisation:** personal data in questions is masked before it reaches the LLM, the memory or the logs; answers are masked too.
+- **Transparency (EU AI Act):** the chat UI permanently states that answers are AI-generated and can be wrong.
+- **Not covered here:** Groq and Gemini are US-based services. For production with personal data you would need data processing agreements (DPAs) with the providers, or EU-hosted or self-hosted models (see `LLM_PROVIDER=ollama`).
 
 ---
 
@@ -195,6 +239,10 @@ token limits, so a second Groq account is recommended for `GROQ_FALLBACK_API_KEY
 | `RAG_API_KEY` | If set, `/query` requires `Authorization: Bearer <key>` (optional) |
 | `RERANK_SCORE_THRESHOLD` | Relevance threshold, default `0.5` |
 | `NEMO_LAYER` | `true` to enable NeMo as the second guardrail layer, default `false` |
+| `MEMORY_RETENTION_DAYS` | Delete conversations older than this at startup, default `30` (`0` = keep) |
+| `LLM_PROVIDER`, `OLLAMA_BASE_URL`, `OLLAMA_MODEL` | `groq` (default) or `ollama` for a local model, default model `qwen2.5:7b` |
+| `HYBRID_SEARCH` | `true` = vector + BM25 keyword search fused with Reciprocal Rank Fusion, default `false` |
+| `CACHE_ENABLED`, `CACHE_TTL_SECONDS`, `CACHE_MAX_ENTRIES` | In-memory cache for repeated questions, defaults `true`, `3600`, `500` |
 
 ### 4. Get the documents
 The documents are not included in this repository because they are third-party content. Copy the
@@ -230,6 +278,8 @@ Chat UI: http://localhost:8501 · API: http://localhost:8000/docs · Health: htt
 #   $env:PYTHONUTF8 = "1"
 streamlit run evals/app.py --server.fileWatcherType none   # dashboard: live pipeline -> guardrails -> RAGAS
 python -m evals.noise_eval                                 # noise robustness + threshold check
+python -m evals.run_ragas                                  # resumable RAGAS run (CLI)
+python -m evals.german_eval                                # German questions vs. English originals
 ```
 The RAGAS step scores one sample at a time with pauses to stay within Groq's free-tier
 limits and takes about 50 minutes. The backend must be running for the live pipeline and guardrail tests.
@@ -289,6 +339,34 @@ the tools `search_docs`, `ask_docs` and `api_status` appear in its tool list.
 Restart Claude Desktop; the tools then appear in the chat.
 To use the deployed API instead, set `RAG_API_URL` to the Render URL and `RAG_API_KEY` to its key.
 
+### 11. Run with a local model (Ollama)
+Install [Ollama](https://ollama.com), then:
+```bash
+ollama pull qwen2.5:7b
+# in .env:  LLM_PROVIDER=ollama   (optional: OLLAMA_MODEL, OLLAMA_BASE_URL)
+uvicorn app.main:app --reload --reload-dir app
+```
+Guardrail, planner and responder then use the local model; embeddings (Gemini) and Qdrant are unchanged.
+Small local models are slower and follow the strict prompt less reliably than gpt-oss-120b, so check
+the results with the evaluation suite before relying on them.
+
+### 12. Kubernetes (local, kind)
+See [`k8s/README.md`](k8s/README.md): create a kind cluster, load the Docker image, create the
+`rag-secrets` Secret from `.env`, then `kubectl apply -k k8s/`.
+
+### Cloud mapping (Azure)
+The same architecture maps onto Azure services, which many German companies use:
+
+| Component here | Azure equivalent |
+|---|---|
+| Groq (gpt-oss) / Ollama | Azure OpenAI or Azure AI Foundry models (EU regions) |
+| Gemini embeddings | Azure OpenAI embeddings |
+| Qdrant Cloud | Azure AI Search (vector + keyword search) or Qdrant on AKS |
+| Neon Postgres (memory) | Azure Database for PostgreSQL |
+| Render / Docker / kind | Azure Container Apps or Azure Kubernetes Service (AKS) |
+| Logfire | Azure Monitor / Application Insights (OpenTelemetry) |
+| Secrets in `.env` | Azure Key Vault |
+
 ---
 
 ## Limitations and next steps
@@ -304,6 +382,8 @@ To use the deployed API instead, set `RAG_API_URL` to the Render URL and `RAG_AP
 - **NeMo adds little with gpt-oss.** It is kept as an optional second layer.
 - **Free-tier limits** shape the evaluation (small golden set, pacing, two Groq accounts) and limit how
   many users the app can serve; there is no per-user rate limiting yet.
+- **German questions:** the not-found reply that skips the LLM (relevance check failed) is in English.
+- **Ollama option:** not evaluated with RAGAS; quality depends on the local model.
 - **Free-tier hosting.** The API runs on Render's free instance (512 MB RAM, 0.1 CPU) and sleeps after
   15 minutes without traffic; the first request afterwards takes up to a minute.
 
