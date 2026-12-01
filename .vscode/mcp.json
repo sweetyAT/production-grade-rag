@@ -1,0 +1,13 @@
+{
+  "servers": {
+    "enterprise-rag-docs": {
+      "type": "stdio",
+      "command": "${workspaceFolder}/.venv/Scripts/python.exe",
+      "args": ["${workspaceFolder}/mcp_server/server.py"],
+      "env": {
+        "RAG_API_URL": "http://127.0.0.1:8000",
+        "RAG_API_KEY": ""
+      }
+    }
+  }
+}

@@ -20,7 +20,7 @@ from app.health import router as health_router
 from app.agents.graph import rag_agent
 from app.guardrails import initialize_rails, guard
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from typing import Optional
 
 
@@ -54,6 +54,11 @@ def startup_event():
     if not settings.RAG_API_KEY:
         logfire.warning("🔓 RAG_API_KEY is not set — /query is open to anyone. Set it before deploying.")
 
+class SearchRequest(BaseModel):
+    q: str
+    top_k: int = Field(default=5, ge=1, le=10)
+
+
 class QueryRequest(BaseModel):
     q: str
     thread_id: Optional[str] = "default_user"
@@ -76,6 +81,18 @@ def get_graph_image(_api_key: str = Depends(verify_api_key)):
         return {"error": f"Could not generate graph image: {e}"}
     
     
+@app.post("/search")
+def search(request: SearchRequest, _api_key: str = Depends(verify_api_key)):
+    """
+    Retrieval only (vector search + reranking), no LLM call: returns the best chunks
+    with their source document and scores. Used by the MCP server's search_docs tool.
+    """
+    from app.services.retrieval.search import search_with_sources
+
+    found = search_with_sources(request.q, candidates=15, top_n=request.top_k)
+    return {"query": request.q, **found}
+
+
 @app.post("/query")
 def query(request: QueryRequest, _api_key: str = Depends(verify_api_key)):
     """

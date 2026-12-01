@@ -76,6 +76,9 @@ More detail: [DOCS/architecture_diagrams.md](DOCS/architecture_diagrams.md)
 - **Two-stage retrieval**: vector search (top 15) followed by local cross-encoder reranking with FlashRank (top 5).
 - **Relevance threshold**: questions whose best reranked chunk scores below 0.5 get a
   "not found in the documentation" answer without an LLM call.
+- **Context-only answers**: the responder prompt allows only statements supported by the retrieved
+  chunks. If the chunks are on topic but do not contain the answer, it replies that the documentation
+  does not cover it instead of answering from the model's general knowledge.
 - **Two-layer input guardrails**: an LLM intent classifier (JSON labels, strict parsing, retries,
   logged failures) blocks jailbreaks, attack requests and off-topic messages; NVIDIA NeMo Guardrails
   can be enabled as a second layer.
@@ -90,8 +93,12 @@ More detail: [DOCS/architecture_diagrams.md](DOCS/architecture_diagrams.md)
   Cloud; secrets are set in each platform, and the UI authenticates to the API with a bearer token.
 - **Containerisation**: one Docker image for API and UI, run together with Docker Compose
   (health check, non-root user, secrets passed at runtime).
-- **Automated tests and CI**: 31 pytest tests (API health and authentication, guardrail classification,
-  planner routing, relevance threshold, not-found answer, chunking) with all external services mocked;
+- **MCP server**: the assistant is available as tools for MCP clients such as VS Code (Copilot) or Claude Desktop:
+  `search_docs` (passages with source and relevance score, no LLM call, via a new `/search` endpoint),
+  `ask_docs` (full RAG answer) and `api_status`. It is a thin HTTP client of the API, so it works
+  with the local or the deployed backend. Tested in VS Code Copilot Chat (Agent mode) with all three tools.
+- **Automated tests and CI**: 37 pytest tests (API health and authentication, guardrail classification,
+  planner routing, relevance threshold, not-found answer, chunking, `/search` endpoint, MCP tools) with all external services mocked;
   GitHub Actions runs them and checks the Docker build on every push.
 - **Observability with Logfire**: traces for ingestion, guardrails, planning, retrieval, reranking and generation.
 - **Evaluation suite**: golden dataset (15 RAG questions, 6 guardrail cases), RAGAS metrics with an
@@ -115,6 +122,7 @@ More detail: [DOCS/architecture_diagrams.md](DOCS/architecture_diagrams.md)
 | Containers | Docker, Docker Compose |
 | Hosting | Render (API), Streamlit Community Cloud (UI) |
 | Testing / CI | pytest, GitHub Actions |
+| Tool integration | Model Context Protocol (MCP Python SDK v2) |
 | Observability | Pydantic Logfire |
 | Evaluation | RAGAS, custom guardrail and noise evaluations |
 | Document parsing | pypdf, pdfplumber, unstructured, BeautifulSoup |
@@ -139,6 +147,7 @@ evals/
 ├── golden_dataset.json      15 RAG questions with reference answers + 6 guardrail cases
 ├── pipeline.py, guardrails_eval.py, metrics.py
 └── noise_eval.py            Noise-robustness and threshold evaluation
+mcp_server/server.py         MCP server (search_docs, ask_docs, api_status)
 tests/                       Unit tests (external services mocked)
 .github/workflows/ci.yml     CI: tests + Docker build on every push
 DOCS/                        Architecture diagrams
@@ -250,6 +259,31 @@ The live demo runs on free tiers: the API on [Render](https://render.com), the c
 
 Every push to `main` redeploys both services; GitHub Actions runs the tests and the Docker build.
 
+### 10. Use it as MCP tools (VS Code or Claude Desktop)
+Install the MCP SDK (`uv pip install -r mcp_server/requirements.txt`) and start the backend.
+
+**VS Code (GitHub Copilot Chat):** the repository contains `.vscode/mcp.json`. Open the project in VS Code,
+start the server from that file ("Start" above the server entry), then use Copilot Chat in **Agent** mode;
+the tools `search_docs`, `ask_docs` and `api_status` appear in its tool list.
+
+**Claude Desktop:** add the server to Claude Desktop's configuration (Settings → Developer → Edit Config, `claude_desktop_config.json`):
+```json
+{
+  "mcpServers": {
+    "enterprise-rag-docs": {
+      "command": "C:\\path\\to\\project\\.venv\\Scripts\\python.exe",
+      "args": ["C:\\path\\to\\project\\mcp_server\\server.py"],
+      "env": {
+        "RAG_API_URL": "http://127.0.0.1:8000",
+        "RAG_API_KEY": ""
+      }
+    }
+  }
+}
+```
+Restart Claude Desktop; the tools then appear in the chat.
+To use the deployed API instead, set `RAG_API_URL` to the Render URL and `RAG_API_KEY` to its key.
+
 ---
 
 ## Limitations and next steps
@@ -257,8 +291,8 @@ Every push to `main` redeploys both services; GitHub Actions runs the tests and 
 - **The noise set is easy.** The noise documents cover topics far from Kubernetes, and each noise
   PDF is still stored as a single large chunk. A stronger test would add close distractors
   (for example Docker Swarm or Nomad documentation) and split noise PDFs with a recursive chunker.
-- **Answers can include outside knowledge.** The responder prompt does not yet restrict answers to
-  the retrieved context; a stricter prompt is the next planned change, measured with RAGAS faithfulness.
+- **Effect of the context-only prompt is not yet measured.** RAGAS runs for the previous and the
+  current prompt are in progress; they are slow because of Groq's free-tier daily limits.
 - **The guardrail classifier fails open.** If the classifier cannot produce a label (for example when
   Groq's daily limit is reached), the message is allowed through so the app stays usable; the
   relevance threshold still applies.

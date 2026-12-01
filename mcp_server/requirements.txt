@@ -1,0 +1,3 @@
+# Minimal dependencies for the MCP server (it only talks to the RAG API over HTTP)
+mcp[cli]>=2
+httpx

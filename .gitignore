@@ -18,7 +18,12 @@ evals/noise_eval_results.json
 evals/*_results.json
 
 # --- Editor / OS ---
-.vscode/
+.vscode/*
+!.vscode/mcp.json
 .idea/
 .DS_Store
 Thumbs.db
+evals/ragas_progress.json
+.deepeval/
+.pytest_cache/
+evals/ragas_runs/

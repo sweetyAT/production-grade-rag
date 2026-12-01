@@ -1,3 +1,4 @@
 # Test dependencies (in addition to requirements-docker.txt)
 pytest
 httpx   # required by FastAPI's TestClient
+mcp[cli]>=2   # MCP server tests (mcp_server/)
