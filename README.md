@@ -43,25 +43,30 @@ Details and how to reproduce: [DOCS/evaluation.md](DOCS/evaluation.md).
 
 ![Query flow](DOCS/images/query_flow.png)
 
-1. **① User question**: entered in the Streamlit chat UI.
+1. **① User question**: from the Streamlit chat UI or an MCP client (e.g. VS Code Copilot).
 2. **② FastAPI `/query`**: receives the question and a `thread_id` for conversation memory, and masks
    personal data (e-mail, phone, IBAN, card numbers, API keys) before anything else sees it.
-3. **③ Guardrail layer 1, LLM classifier** (`gpt-oss-20b`): labels the message as `jailbreak`,
+3. **③ Input guardrail, LLM classifier** (`gpt-oss-20b`): labels the message as `jailbreak`,
    `off_topic`, `greeting`, `capabilities`, `farewell` or `allowed`. Anything except `allowed` gets a
-   fixed reply and never reaches the RAG pipeline.
-4. **④ Guardrail layer 2, NeMo Guardrails** (optional, `NEMO_LAYER=true`): Colang rules as a second check.
-5. **⑤ Planner** (`gpt-oss-120b`): decides whether the message can be answered from the conversation
-   history (conversational) or needs the documentation (technical). For technical questions it
-   rewrites the message into a search query in English (also for German questions).
-6. **⑥ Embedding**: the search query is embedded with Gemini (`gemini-embedding-2-preview`, 3072 dimensions).
-7. **⑦ Vector search**: Qdrant Cloud returns the 15 most similar chunks.
-8. **⑧ Reranking**: FlashRank (a local cross-encoder) scores the 15 chunks against the query and keeps the best 5.
-9. **⑨ Relevance check**: if even the best chunk scores below 0.5, the question is treated as not
+   fixed reply and never reaches the RAG pipeline. (NeMo can be added as a second input layer with
+   `NEMO_LAYER=true`; with gpt-oss models it adds little, see *Optional and experimental*.)
+4. **④ Planner** (`gpt-oss-120b`, LangGraph): decides whether the message can be answered from the
+   conversation history (conversational) or needs the documentation (technical). For technical questions
+   it rewrites the message into a search query in English (also for German questions).
+5. **⑤ Embedding and vector search**: the query is embedded with Gemini (`gemini-embedding-2-preview`,
+   3072 dimensions) and Qdrant Cloud returns the 15 most similar chunks (optionally fused with BM25
+   keyword search, `HYBRID_SEARCH=true`).
+6. **⑥ Reranking**: FlashRank (a local cross-encoder) scores the 15 chunks against the query and keeps the best 5.
+7. **⑦ Relevance check**: if even the best chunk scores below 0.5, the question is treated as not
    covered by the documents. The app answers "not found" and skips the LLM call.
-10. **⑩ Responder** (`gpt-oss-120b`, fallback `gpt-oss-20b`): writes the answer only from the 5 chunks,
-    in the user's language; earlier questions in the conversation are used to understand follow-ups.
-    Optionally, NeMo Guardrails then self-checks the answer (output rail) and replaces unsafe answers.
-11. **⑪ Response**: answer, the steps taken (`thought_process`) and the source chunks.
+8. **⑧ Responder** (`gpt-oss-120b`, fallback `gpt-oss-20b`): writes the answer only from the 5 chunks,
+   in the user's language; earlier questions are used to understand follow-ups. Repeated questions
+   with the same context are served from a cache.
+9. **⑨ Output rail** (optional, `NEMO_OUTPUT_RAIL=true`): NVIDIA NeMo Guardrails self-checks the answer
+   and replaces unsafe answers with a refusal.
+10. **⑩ PII redaction of the answer**: personal data the model might repeat is masked.
+11. **⑪ Response**: answer, the steps taken (`thought_process`), the source chunks and per-request
+    metrics (latency per stage, tokens, estimated cost).
 
 Conversation memory is stored per `thread_id` in PostgreSQL (Neon) through LangGraph's `PostgresSaver`, so
 conversations survive restarts. Without `NEON_DB_URL` the app falls back to in-memory storage.

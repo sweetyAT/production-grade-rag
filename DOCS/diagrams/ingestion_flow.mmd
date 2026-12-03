@@ -1,0 +1,14 @@
+flowchart LR
+    D["① DATA/<br/>true_data + noisy_data"] --> T{"② File type"}
+    T -- PDF --> P["③ pypdf<br/>pdfplumber fallback"]
+    T -- "DOCX / PPTX" --> U["③ unstructured"]
+    T -- HTML --> B["③ BeautifulSoup"]
+    T -- TXT --> X["③ Text loader"]
+    P --> C["④ Chunker<br/>≤ 1500 chars"]
+    U --> C
+    B --> C
+    X --> C
+    C --> J["⑤ processed_data/*.json"]
+    C --> E["⑥ Gemini embeddings<br/>rate-limit retries"]
+    E --> Q[("⑦ Qdrant Cloud · enterprise_rag<br/>payload: text, source, source_type")]
+    classDef default fill:#111111,stroke:#111111,color:#ffffff

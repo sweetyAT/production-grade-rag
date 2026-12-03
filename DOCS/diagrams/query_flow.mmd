@@ -1,0 +1,30 @@
+flowchart TB
+    subgraph IN["Input"]
+        direction LR
+        Q["① User question<br/>Streamlit UI · MCP client"] --> API["② FastAPI /query<br/>PII redaction"] --> G{"③ Input guardrail<br/>LLM classifier<br/>gpt-oss-20b"}
+        G -- "attack / off-topic /<br/>small talk" --> C["Canned reply<br/>RAG skipped"]
+    end
+    subgraph RET["Planning and retrieval (LangGraph)"]
+        direction LR
+        MEM[("Memory<br/>PostgreSQL (Neon)")] -.-> P{"④ Planner<br/>gpt-oss-120b"}
+        P -- "technical:<br/>English query" --> E["⑤ Gemini embedding<br/>Qdrant · top 15"] --> R["⑥ FlashRank<br/>rerank · top 5"] --> T{"⑦ Relevance<br/>top score ≥ 0.5?"}
+        T -- no --> NF["Not found<br/>LLM skipped"]
+        P -- conversational --> RM["Answer from<br/>chat memory"]
+    end
+    subgraph OUTS["Answer and output safety"]
+        direction LR
+        RS["⑧ Responder · gpt-oss-120b<br/>context-only · user's language<br/>cache for repeats"] --> O{"⑨ Output rail<br/>NeMo self-check<br/>optional"}
+        O -- passed --> PII2["⑩ PII redaction<br/>of the answer"] --> OUT["⑪ Answer + steps + sources<br/>latency · tokens · cost"]
+        O -- blocked --> B["Safe refusal"] --> OUT
+    end
+    G -- allowed --> P
+    T -- yes --> RS
+    C --> OUT
+    NF --> OUT
+    RM --> OUT
+
+
+    classDef default fill:#111111,stroke:#111111,color:#ffffff
+    style IN fill:#ffffff,stroke:#cccccc
+    style RET fill:#ffffff,stroke:#cccccc
+    style OUTS fill:#ffffff,stroke:#cccccc
