@@ -24,6 +24,7 @@ evals/*_results.json
 .DS_Store
 Thumbs.db
 evals/ragas_progress.json
+evals/ragas_summary.json
 .deepeval/
 .pytest_cache/
 evals/ragas_runs/
