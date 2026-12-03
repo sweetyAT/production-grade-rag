@@ -45,7 +45,9 @@ def _query(q: str, thread_id: str) -> dict:
     data = r.json()
     steps = data.get("thought_process") or []
     search_term = next((s.split(":", 1)[1].strip() for s in steps if s.startswith("Search Term:")), None)
-    not_found = any(s.startswith("Relevance check: failed") or s.startswith("LLM: Skipped") for s in steps)
+    # Refused = relevance check failed (not in the documents) OR the input guardrail blocked it (off topic)
+    not_found = any(s.startswith("Relevance check: failed") or s.startswith("LLM: Skipped")
+                    or s.startswith("Intent: Guardrails Fired") for s in steps)
     return {"answer": data.get("answer"), "search_term": search_term, "not_found": not_found, "steps": steps}
 
 

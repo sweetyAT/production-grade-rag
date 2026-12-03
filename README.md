@@ -23,9 +23,17 @@ evaluation, observability, data protection, cost tracking, CI and deployment on 
 | Score separation (FlashRank top score) | — | answerable 0.885–0.999 vs. unanswerable ≤ 0.182 → threshold 0.5 |
 | Noise in the context sent to the LLM (15 golden questions, top 5 chunks) | 0% | 0% |
 | Live pipeline run (15 golden questions) | — | 15/15 answered |
-| RAGAS (faithfulness, answer relevancy, context precision/recall, answer correctness) | *pending* | *pending* |
-| Latency (15 golden questions, server-side) | — | *pending* (p50 / p95, slowest stage) |
+| German questions on English documents (5 golden questions in German) | 0/5 pass the relevance check (English-only reranker) | **5/5 answered in German** (planner searches in English); German off-topic question refused |
+| RAGAS (faithfulness, answer relevancy, context precision/recall, answer correctness) | — | *clean run pending* ¹ |
+| Latency (15 golden questions, server-side) | — | **p50 3.3 s, p95 11.5 s**; slowest stage: responder (avg 2.5 s), then search (1.3 s), reranking 0.09 s |
+| Cost (15 golden questions, Groq list prices) | — | ~3 LLM calls and ~4,000 tokens per question, **< $0.001 per question** |
 | Kubernetes (kind, local) | — | API and UI pods ready; answered end to end (top score 1.00, 3 LLM calls, ~2,650 tokens, ~14.7 s) |
+
+¹ The first two RAGAS runs were not valid measurements and are not reported as results: evaluation runs reused
+the same conversation ids, so with persistent memory the planner answered most repeated questions from old
+conversation history instead of retrieving, and the scoring script substituted the reference contexts when
+nothing was retrieved. Both issues are fixed (new conversation per run, no substitution); see
+[DOCS/evaluation.md](DOCS/evaluation.md#first-ragas-runs-invalid).
 
 Details and how to reproduce: [DOCS/evaluation.md](DOCS/evaluation.md).
 
@@ -226,7 +234,9 @@ More: [Evaluation](DOCS/evaluation.md) · [Deployment: Docker, Render, Kubernete
 
 - **The noise set is easy.** Noise documents are far from Kubernetes and each noise PDF is one large chunk;
   close distractors (e.g. Docker Swarm or Nomad docs) would make a stronger test.
-- **Not yet measured:** the effect of the context-only prompt (RAGAS before/after in progress), hybrid search and the Ollama option.
+- **RAGAS:** no valid run yet (see footnote ¹). The judge also sees a truncated context (2 × 300 characters) to
+  stay within Groq's free tier, which makes faithfulness scores too strict.
+- **Not yet measured:** hybrid search and the Ollama option.
 - **The output rail is off on the free Render instance** (NeMo adds memory and one LLM call per answer); switch it on locally or on Kubernetes with `NEMO_OUTPUT_RAIL=true`.
 - **The guardrail classifier fails open** when it cannot produce a label (e.g. Groq's daily limit), so the app stays usable; the relevance threshold still applies.
 - **Free tiers** limit the evaluation (small golden set, pacing, two Groq accounts) and the number of users; there is no per-user rate limiting yet.

@@ -76,7 +76,9 @@ def _prep_samples(golden_dataset: dict) -> list:
         response = s.get("actual_response", "").strip()
         if not response:
             continue
-        raw_contexts = s.get("actual_contexts") or s.get("relevant_contexts") or []
+        # Only what the app actually retrieved. Never fall back to the reference contexts: that made
+        # answers without retrieval look perfectly grounded (inflated context precision/recall).
+        raw_contexts = s.get("actual_contexts") or ["(no context retrieved)"]
         contexts = [c[:CONTEXT_TRUNCATE] for c in raw_contexts[:CONTEXT_LIMIT]]
         valid.append({**s, "actual_contexts": contexts})
     return valid
