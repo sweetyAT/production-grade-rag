@@ -161,8 +161,9 @@ def tool_correctness(samples: list) -> float:
 
 
 def summarise(samples: list, progress: dict):
-    summary = {}
+    summary = {"judge_context": {"chunks": M.CONTEXT_LIMIT, "chars_per_chunk": M.CONTEXT_TRUNCATE}}
     print("\n================ RAGAS RESULTS ================")
+    print(f"judge context: {M.CONTEXT_LIMIT} chunks x up to {M.CONTEXT_TRUNCATE} chars")
     for key in ["faithfulness", "answer_relevancy", "context_precision", "context_recall", "answer_correctness"]:
         vals = [v for v in progress.get(key, {}).values() if v is not None]
         avg = round(sum(vals) / len(vals), 3) if vals else None
@@ -185,7 +186,7 @@ def main():
     if not samples:
         sys.exit("No answers found — is the backend running? Try again with --fresh.")
     progress = _load(PROGRESS, {})
-    print(f"\nStep 2: scoring {len(samples)} answers with RAGAS (about 50 minutes; safe to stop and resume)\n")
+    print(f"\nStep 2: scoring {len(samples)} answers with RAGAS (about 75 minutes; safe to stop and resume)\n")
     asyncio.run(score_all(samples, progress))
     summarise(samples, progress)
 

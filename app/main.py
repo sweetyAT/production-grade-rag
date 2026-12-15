@@ -21,6 +21,7 @@ from app.agents.graph import rag_agent
 from app.agents import memory_admin
 from app.guardrails import initialize_rails, guard
 from app.guardrails.pii import redact_pii, describe as describe_pii
+from app.services.text_utils import strip_null_chars
 from app.guardrails import output_rail
 from app.services import metrics
 from app.services.cache import answer_cache, guard_cache
@@ -102,7 +103,7 @@ def search(request: SearchRequest, _api_key: str = Depends(verify_api_key)):
     """
     from app.services.retrieval.search import search_with_sources
 
-    q, _ = redact_pii(request.q)
+    q, _ = redact_pii(strip_null_chars(request.q))
     found = search_with_sources(q, candidates=15, top_n=request.top_k)
     return {"query": q, **found}
 
@@ -141,7 +142,7 @@ def query(request: QueryRequest, _api_key: str = Depends(verify_api_key)):
 
     # PII redaction: mask e-mails, phone numbers, IBANs, card numbers and API keys before the
     # question reaches the guardrail LLM, the RAG pipeline, the conversation memory or the logs
-    q, pii_found = redact_pii(request.q)
+    q, pii_found = redact_pii(strip_null_chars(request.q))
     pii_steps = [describe_pii(pii_found)] if pii_found else []
     if pii_found:
         logfire.info(f"🔏 {describe_pii(pii_found)}")

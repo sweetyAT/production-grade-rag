@@ -3,7 +3,8 @@ Phase 2 — RAGAS + Tool Correctness metrics.
 Uses JUDGE_GROQ key so production GROQ_API_KEY is never exhausted by eval runs.
 All LLM-based metrics run in batches of 5 with 30s cooldowns between sub-batches
 and 60s cooldowns between experiments — calibrated for Groq's 6,000 TPM on_demand tier.
-Contexts are truncated to 300 chars (2 chunks max) so no single request exceeds the limit.
+The judge sees the same retrieved chunks the responder used (5 chunks, up to 1,500 chars each by
+default; RAGAS_CONTEXT_LIMIT / RAGAS_CONTEXT_CHARS in .env lower this if Groq rejects requests as too large).
 """
 
 
@@ -29,11 +30,14 @@ from ragas.metrics.collections import (
 GROQ_BASE_URL = "https://api.groq.com/openai/v1"
 JUDGE_MODEL = "openai/gpt-oss-20b"
 COOLDOWN_STANDARD = 62
-COOLDOWN_MINI = 40       # between individual samples — lets sliding TPM window recover (~2,800 tok/sample)
+COOLDOWN_MINI = 60       # between individual samples — lets the sliding TPM window recover (full contexts)
 GENERAL_BATCH_SIZE = 1  # one sample at a time: abatch_score fires calls concurrently per sample,
                          # so batch>1 stacks multiple samples' async calls inside the same second
-CONTEXT_TRUNCATE = 300  # chars per context chunk — reduces single request from ~7,700 to ~400 tokens
-CONTEXT_LIMIT = 2       # number of context chunks passed to RAGAS per sample
+# What the judge sees per sample. Defaults match what the responder gets: the top 5 reranked chunks,
+# each at most ~1,500 chars (the chunker's size). The first runs used 2 x 300 chars, which hid most of
+# the context from the judge and pushed faithfulness / context recall down.
+CONTEXT_LIMIT = int(os.getenv("RAGAS_CONTEXT_LIMIT", "5"))       # chunks per sample
+CONTEXT_TRUNCATE = int(os.getenv("RAGAS_CONTEXT_CHARS", "1500"))  # chars per chunk
 
 
 def _build_judge():
@@ -66,10 +70,9 @@ async def _cooldown(seconds: int, label: str, status_cb=None):
 def _prep_samples(golden_dataset: dict) -> list:
     """
     Returns only samples with actual_response populated.
-    Truncates contexts to CONTEXT_TRUNCATE chars and limits to CONTEXT_LIMIT chunks
-    so a single RAGAS LLM call stays well under the 6,000 TPM ceiling.
-    (Live contexts from Qdrant are ~1,500 chars each — without truncation a single
-    Faithfulness request exceeds 7,000 tokens which hard-fails on the on_demand tier.)
+    Keeps at most CONTEXT_LIMIT chunks of at most CONTEXT_TRUNCATE chars each.
+    The defaults pass the responder's full context; lower them via .env only if Groq
+    rejects single requests as too large for the tier.
     """
     valid = []
     for s in golden_dataset["rag_samples"]:

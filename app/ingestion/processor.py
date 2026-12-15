@@ -13,6 +13,7 @@ from app.ingestion.loaders.pdf import parse_pdf
 from app.ingestion.loaders.html import parse_html
 from app.ingestion.loaders.text import parse_text
 from app.ingestion.chunking.splitter import chunk_text
+from app.services.text_utils import strip_null_chars
 
 logfire.configure(service_name="enterprise-ingestion-service")
 
@@ -55,6 +56,8 @@ def process_file(file_path: str, filename: str, source_type: str):
                 logfire.warning(f"Skipping unsupported file type: {filename}")
                 return
 
+            # Postgres cannot store NUL characters; PDF extraction sometimes leaves them in
+            full_text = strip_null_chars(full_text)
             if not full_text or not full_text.strip():
                 logfire.warning(f"No text extracted from {filename} — skipping.")
                 return

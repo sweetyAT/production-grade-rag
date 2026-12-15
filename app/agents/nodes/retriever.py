@@ -4,6 +4,7 @@ from app.config import settings
 from app.services.retrieval.qdrant_service import search_enterprise_knowledge
 from app.services.retrieval.ranking_service import rerank_with_scores
 from app.services.metrics import stage
+from app.services.text_utils import strip_null_chars
 
 
 def retrieve_node(state: AgentState):
@@ -43,7 +44,7 @@ def retrieve_node(state: AgentState):
                 "plan": state["plan"] + [f"Relevance check: failed (top score {top_score:.2f} < {threshold})"],
             }
 
-        formatted_docs = [f"CONTENT: {d['text']}" for d in ranked]
+        formatted_docs = [f"CONTENT: {strip_null_chars(d['text'])}" for d in ranked]
         score_label = "n/a" if top_score is None else f"{top_score:.2f}"
 
     return {

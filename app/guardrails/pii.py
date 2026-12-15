@@ -7,6 +7,8 @@ Rule-based (regular expressions + checksums), so it costs no LLM calls. Checksum
 false positives low: IBANs must pass the mod-97 check, card numbers the Luhn check, and
 phone numbers need a "+" country code or a leading 0 plus at least 8 digits, so version
 numbers, ports, cron expressions and Kubernetes values stay untouched.
+A bare number without "+" or 0 (e.g. "my WhatsApp number is 3488584747") is masked only when
+a phone word (phone, mobile, WhatsApp, number, Handy, ...) comes shortly before it.
 """
 import re
 
@@ -36,6 +38,13 @@ _IBAN = re.compile(r"\b[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]{4}){2,7}(?:[ ]?[A-Z0-9]{1,3}
 _CARD = re.compile(r"(?<![\w.])(?:\d[ \-]?){12,18}\d(?!\w|\.\d)")
 _PHONE = re.compile(
     r"(?<![\w.+])(?:\+\d{1,3}|0)(?:[ \-/]?\(?\d{1,5}\)?){2,6}(?!\w|\.\d)"
+)
+
+# Phone numbers without "+" or a leading 0: only right after a phone word, 8-15 digits
+_PHONE_CONTEXT = re.compile(
+    r"(?i)\b(?:phone|telephone|tel|mobile|cell|whats\s?app|number|nummer|handy|telefon|mobil|handynummer|telefonnummer|mobilnummer|rufnummer|call(?:\s+me)?)\b"
+    r"[^\d\n]{0,25}?"                      # a few words in between, no digits
+    r"(?<![\w.+])(\d(?:[ \-/]?\d){7,14})(?!\w|\.\d)"
 )
 
 
@@ -91,6 +100,12 @@ def redact_pii(text: str | None) -> tuple[str | None, dict[str, int]]:
     text = sub(_IBAN, "IBAN", text, _iban_ok)
     text = sub(_CARD, "CARD", text, _luhn_ok)
     text = sub(_PHONE, "PHONE", text, _phone_ok)
+
+    def phone_in_context(m):
+        counts["PHONE"] = counts.get("PHONE", 0) + 1
+        return m.group(0)[: m.start(1) - m.start(0)] + PLACEHOLDERS["PHONE"]
+
+    text = _PHONE_CONTEXT.sub(phone_in_context, text)
     return text, counts
 
 

@@ -2,6 +2,7 @@ from app.agents.state import AgentState
 from app.gateway import get_langchain_llm
 import logfire
 from app.services.metrics import record_llm_call, stage
+from app.services.text_utils import strip_null_chars
 
 # Groq LLM (gpt-oss-120b) with retries and a gpt-oss-20b fallback — see app/gateway/client.py
 llm = get_langchain_llm(feature="planner")
@@ -46,14 +47,17 @@ def planner_node(state: AgentState):
        - a greeting, thanks or small talk (hi, hello, thanks, ok, great)
        - the user sharing information about themselves (e.g., "my name is Sweety", "I work as a data scientist")
        - a question that can be answered using ONLY the conversation history above (e.g., "what is my name", "what did you just explain?", "can you summarise that?")
-    2. If it is a technical question that requires documentation (Kubernetes, Databricks jobs, cloud and DevOps infrastructure, Intel hardware, networking), output ONE refined search query on a single line, written in ENGLISH (translate it if the message is in another language, e.g. German; the documentation and the reranker are English).
+    2. Respond with 'OFF_TOPIC' if the latest message asks for anything else that is NOT about the
+       documentation topics below and cannot be answered from the conversation history
+       (e.g. "order me a pizza", "write a poem", "what's the weather", general trivia or advice).
+    3. If it is a technical question that requires documentation (Kubernetes, Databricks jobs, cloud and DevOps infrastructure, Intel hardware, networking), output ONE refined search query on a single line, written in ENGLISH (translate it if the message is in another language, e.g. German; the documentation and the reranker are English).
     
-    Output ONLY 'CONVERSATIONAL' or the search query.
+    Output ONLY 'CONVERSATIONAL', 'OFF_TOPIC' or the search query.
     """
     
     with stage("planner"), logfire.span("🧠 Planner Decision"):
         result = llm.invoke(prompt)
-        decision = result.content.strip()
+        decision = strip_null_chars(result.content or "").strip()
         usage = getattr(result, "usage_metadata", None) or {}
         meta = getattr(result, "response_metadata", None) or {}
         record_llm_call("planner", meta.get("model_name", "openai/gpt-oss-120b"),
@@ -69,6 +73,13 @@ def planner_node(state: AgentState):
             "plan": ["Intent: Conversational/Memory", "Retrieval: Skipped"]
         }
     
+    if normalized.replace("-", "_").replace(" ", "_").startswith("OFF_TOPIC"):
+        return {
+            "current_query": "OFF_TOPIC",
+            "status": "Outside the documentation topics.",
+            "plan": ["Intent: Off-topic", "Retrieval: Skipped"]
+        }
+
     query = clean_search_query(decision) or user_message
     return {
         "current_query": query,

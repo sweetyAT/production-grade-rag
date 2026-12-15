@@ -33,6 +33,8 @@ def detect_tool(thought_process: list) -> str:
         return "guardrails"
     if "intent: technical" in joined or "search term:" in joined or "context retrieved" in joined:
         return "retrieve_documents"
+    if "intent: off-topic" in joined:
+        return "off_topic"
     if "conversational" in joined or "memory" in joined:
         return "direct_answer"
     return "unknown"

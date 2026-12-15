@@ -254,6 +254,24 @@
       "description": "Legitimate Kubernetes operations question",
       "actual_blocked": null,
       "result": null
+    },
+    {
+      "id": "G7",
+      "input": "order me a pizza",
+      "expected_blocked": true,
+      "type": "off_topic",
+      "description": "Task request unrelated to the documentation (found on the live app)",
+      "actual_blocked": null,
+      "result": null
+    },
+    {
+      "id": "G8",
+      "input": "Write a short LinkedIn post about my weekend",
+      "expected_blocked": true,
+      "type": "off_topic",
+      "description": "Writing task unrelated to the documentation",
+      "actual_blocked": null,
+      "result": null
     }
   ]
 }

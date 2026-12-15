@@ -119,3 +119,50 @@ def test_responder_uses_system_prompt_and_only_previous_questions(monkeypatch):
     assert "And what about Jobs?" in user["content"]
     assert "OLD LONG ANSWER" not in user["content"]
     assert out["final_answer"] == "short answer"
+
+
+# --- Off-topic and conversational limits ------------------------------------
+@pytest.mark.parametrize("llm_output", ["OFF_TOPIC", "OFF_TOPIC.", "Off-topic", '"OFF_TOPIC"'])
+def test_planner_routes_off_topic_variants(monkeypatch, llm_output):
+    monkeypatch.setattr(planner, "llm", SimpleNamespace(invoke=lambda p: SimpleNamespace(content=llm_output)))
+    out = planner.planner_node(state("order me a pizza"))
+    assert out["current_query"] == "OFF_TOPIC"
+    assert "Intent: Off-topic" in out["plan"]
+
+
+def test_graph_skips_retrieval_for_off_topic():
+    from app.agents.graph import route_planner
+    assert route_planner({"current_query": "OFF_TOPIC"}) == "responder"
+    assert route_planner({"current_query": "CONVERSATIONAL"}) == "responder"
+    assert route_planner({"current_query": "Kubernetes Job restart policy"}) == "retriever"
+
+
+def test_responder_off_topic_fixed_answer_without_llm(monkeypatch):
+    def must_not_be_called(*a, **k):
+        raise AssertionError("LLM must not be called for off-topic requests")
+
+    monkeypatch.setattr(responder.llm_client.chat.completions, "create", must_not_be_called)
+    st = state("order me a pizza")
+    st["current_query"] = "OFF_TOPIC"
+    out = responder.generate_node(st)
+    assert out["final_answer"] == responder.OFF_TOPIC_ANSWER
+    assert "LLM: Skipped (off-topic)" in out["plan"]
+
+
+def test_responder_conversational_uses_restricted_system_prompt(monkeypatch):
+    captured = {}
+
+    def fake_create(messages, temperature=None, **kw):
+        captured["messages"] = messages
+        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content="Hi!"))])
+
+    monkeypatch.setattr(responder.llm_client.chat.completions, "create", fake_create)
+    st = state("hello")
+    st["current_query"] = "CONVERSATIONAL"
+    responder.generate_node(st)
+
+    system, user = captured["messages"]
+    assert system["role"] == "system"
+    assert system["content"] == responder.CONVERSATIONAL_SYSTEM_PROMPT
+    assert "NO documentation" in system["content"]
+    assert "hello" in user["content"]

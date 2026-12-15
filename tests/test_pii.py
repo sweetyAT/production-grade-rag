@@ -64,3 +64,25 @@ def test_query_endpoint_masks_question_and_answer(monkeypatch):
     assert body["question"] == "I am [EMAIL], how do CronJobs work?"
     assert body["answer"] == "Write to [EMAIL]"
     assert body["thought_process"][:2] == ["PII redacted: 1 EMAIL", "PII redacted: 1 EMAIL (answer)"]
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("my whatsapp number is 3488584747", "my whatsapp number is [PHONE]"),
+    ("My mobile: 151 2345 6789", "My mobile: [PHONE]"),
+    ("meine Handynummer ist 1512345678", "meine Handynummer ist [PHONE]"),
+    ("call me on 3488584747 tomorrow", "call me on [PHONE] tomorrow"),
+])
+def test_bare_phone_number_after_phone_word_is_masked(text, expected):
+    redacted, counts = redact_pii(text)
+    assert redacted == expected
+    assert counts == {"PHONE": 1}
+
+
+@pytest.mark.parametrize("text", [
+    "Set the port number to 8080",
+    "What does Kubernetes version number 1.27.3 change?",
+    "The job ran 3488584747 times",                  # long number, but no phone word
+    "Use number of completions 10 and parallelism 2",
+])
+def test_numbers_without_phone_context_are_not_masked(text):
+    assert redact_pii(text) == (text, {})

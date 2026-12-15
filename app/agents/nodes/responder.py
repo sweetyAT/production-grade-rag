@@ -3,11 +3,36 @@ from app.agents.state import AgentState
 from app.gateway import llm_client
 from app.services.cache import answer_cache, make_key
 from app.services.metrics import record_cache_hit, stage
+from app.services.text_utils import strip_null_chars
 
 NOT_FOUND_ANSWER = (
     "I couldn't find this in the documentation I have access to. "
     "I can answer questions about the indexed Kubernetes and enterprise IT documents."
 )
+
+OFF_TOPIC_ANSWER = (
+    "I can only help with questions about the indexed technical documentation "
+    "(Kubernetes and Databricks jobs). Please ask me something about those topics."
+)
+
+# Conversational mode has no documentation. Without limits the model answered anything
+# from its own knowledge (e.g. "order me a pizza" got a list of pizza chains), so this
+# prompt keeps it to small talk and questions about the conversation itself.
+CONVERSATIONAL_SYSTEM_PROMPT = """You are the conversational part of a technical documentation assistant.
+The assistant answers questions about the indexed documentation (Kubernetes and Databricks jobs).
+In this mode you have NO documentation.
+
+Rules:
+- Greetings, thanks and small talk: reply in one or two short sentences and say that you can help
+  with questions about the indexed Kubernetes and Databricks documentation.
+- Questions about the conversation itself (e.g. the user's name, what was said earlier): answer
+  only from the CONVERSATION HISTORY.
+- Anything else (general knowledge, advice, or tasks such as ordering food, booking, writing poems
+  or e-mails): do not answer it or give partial help. Say briefly that you can only help with
+  questions about the indexed Kubernetes and Databricks documentation.
+- Never claim abilities you do not have (browsing, ordering, sending messages, analysing files).
+- Do not add facts from your own knowledge. No emojis, no tables, no long lists.
+- Reply in the language of the latest message."""
 
 
 STRICT_SYSTEM_PROMPT = """You are a technical documentation assistant.
@@ -42,19 +67,24 @@ def generate_node(state: AgentState):
 
     user_msg = state["messages"][-1]["content"] if state["messages"] else ""
 
+    if query == "OFF_TOPIC":
+        logfire.info("🚫 Off-topic request — fixed answer (LLM skipped).")
+        return {
+            "final_answer": OFF_TOPIC_ANSWER,
+            "status": "Outside the documentation topics.",
+            "plan": state["plan"] + ["LLM: Skipped (off-topic)"],
+            "messages": [{"role": "assistant", "content": OFF_TOPIC_ANSWER}],
+        }
+
     if query == "CONVERSATIONAL":
         logfire.info("Generating conversational response using memory.")
-        prompt = f"""
-        You are a friendly and helpful Enterprise AI Assistant.
-        Answer the user's latest message using the CONVERSATION HISTORY below.
-
-        CONVERSATION HISTORY:
-        {history_str}
-
-        LATEST MESSAGE:
-        "{user_msg}"
-        """
-        llm_messages = [{"role": "user", "content": prompt}]
+        llm_messages = [
+            {"role": "system", "content": CONVERSATIONAL_SYSTEM_PROMPT},
+            {"role": "user", "content": (
+                f"CONVERSATION HISTORY:\n{history_str or '(none)'}\n\n"
+                f"LATEST MESSAGE:\n\"{user_msg}\""
+            )},
+        ]
         cache_key = None  # conversational answers depend on the full history: not cached
     else:
         logfire.info("Generating technical RAG response.")
@@ -109,7 +139,7 @@ def generate_node(state: AgentState):
                     temperature=0.1,
                     feature="responder",
                 )
-                content = response.choices[0].message.content
+                content = strip_null_chars(response.choices[0].message.content)
                 if cache_key:
                     answer_cache.set(cache_key, content)
 
