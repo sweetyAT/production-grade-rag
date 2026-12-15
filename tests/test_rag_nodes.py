@@ -166,3 +166,17 @@ def test_responder_conversational_uses_restricted_system_prompt(monkeypatch):
     assert system["content"] == responder.CONVERSATIONAL_SYSTEM_PROMPT
     assert "NO documentation" in system["content"]
     assert "hello" in user["content"]
+
+
+def test_responder_fixed_answers_in_german(monkeypatch):
+    def must_not_be_called(*a, **k):
+        raise AssertionError("LLM must not be called")
+
+    monkeypatch.setattr(responder.llm_client.chat.completions, "create", must_not_be_called)
+
+    st = state("Bestell mir bitte eine Pizza")
+    st["current_query"] = "OFF_TOPIC"
+    assert responder.generate_node(st)["final_answer"] == responder.OFF_TOPIC_ANSWER_DE
+
+    st = state("Wie konfiguriere ich Istio Traffic Splitting?", documents=[])
+    assert responder.generate_node(st)["final_answer"] == responder.NOT_FOUND_ANSWER_DE

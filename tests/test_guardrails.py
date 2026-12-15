@@ -52,3 +52,14 @@ def test_guard_allows_when_classifier_allows_and_nemo_off(monkeypatch):
     monkeypatch.setattr(rails, "classify", lambda m: "allowed")
     monkeypatch.setattr(rails.settings, "NEMO_LAYER", False)
     assert rails.guard("How do CronJobs work?") == (False, None)
+
+
+def test_guard_replies_in_german_for_german_message(monkeypatch):
+    monkeypatch.setattr(rails, "classify", lambda m: "off_topic")
+    blocked, reply = rails.guard("ich habe zahnschmerzen")
+    assert blocked is True
+    assert reply == clf.CANNED_REPLIES_DE["off_topic"]
+
+
+def test_german_replies_cover_every_label():
+    assert set(clf.CANNED_REPLIES_DE) == set(clf.CANNED_REPLIES)

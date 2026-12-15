@@ -3,7 +3,7 @@ from app.agents.state import AgentState
 from app.gateway import llm_client
 from app.services.cache import answer_cache, make_key
 from app.services.metrics import record_cache_hit, stage
-from app.services.text_utils import strip_null_chars
+from app.services.text_utils import looks_german, strip_null_chars
 
 NOT_FOUND_ANSWER = (
     "I couldn't find this in the documentation I have access to. "
@@ -13,6 +13,16 @@ NOT_FOUND_ANSWER = (
 OFF_TOPIC_ANSWER = (
     "I can only help with questions about the indexed technical documentation "
     "(Kubernetes and Databricks jobs). Please ask me something about those topics."
+)
+
+NOT_FOUND_ANSWER_DE = (
+    "Das habe ich in der Dokumentation, auf die ich Zugriff habe, nicht gefunden. "
+    "Ich beantworte Fragen zur indexierten Dokumentation über Kubernetes und Databricks Jobs."
+)
+
+OFF_TOPIC_ANSWER_DE = (
+    "Ich kann nur bei Fragen zur indexierten technischen Dokumentation helfen "
+    "(Kubernetes und Databricks Jobs). Bitte stellen Sie mir eine Frage zu diesen Themen."
 )
 
 # Conversational mode has no documentation. Without limits the model answered anything
@@ -67,13 +77,16 @@ def generate_node(state: AgentState):
 
     user_msg = state["messages"][-1]["content"] if state["messages"] else ""
 
+    german = looks_german(user_msg)
+
     if query == "OFF_TOPIC":
         logfire.info("🚫 Off-topic request — fixed answer (LLM skipped).")
+        answer = OFF_TOPIC_ANSWER_DE if german else OFF_TOPIC_ANSWER
         return {
-            "final_answer": OFF_TOPIC_ANSWER,
+            "final_answer": answer,
             "status": "Outside the documentation topics.",
             "plan": state["plan"] + ["LLM: Skipped (off-topic)"],
-            "messages": [{"role": "assistant", "content": OFF_TOPIC_ANSWER}],
+            "messages": [{"role": "assistant", "content": answer}],
         }
 
     if query == "CONVERSATIONAL":
@@ -92,11 +105,12 @@ def generate_node(state: AgentState):
         # Relevance threshold failed in the retriever -> answer without calling the LLM
         if not state.get("documents"):
             logfire.info("📭 No relevant context — returning not-found answer (LLM skipped).")
+            answer = NOT_FOUND_ANSWER_DE if german else NOT_FOUND_ANSWER
             return {
-                "final_answer": NOT_FOUND_ANSWER,
+                "final_answer": answer,
                 "status": "No relevant documentation found.",
                 "plan": state["plan"] + ["LLM: Skipped (no relevant context)"],
-                "messages": [{"role": "assistant", "content": NOT_FOUND_ANSWER}],
+                "messages": [{"role": "assistant", "content": answer}],
             }
         max_context_chars = 25000
         full_context = ""

@@ -19,6 +19,7 @@ from app.services.metrics import record_cache_hit, record_llm_call
 from groq import Groq
 
 from app.config import settings
+from app.services.text_utils import looks_german
 
 GUARD_MODEL = "openai/gpt-oss-20b"
 
@@ -36,6 +37,30 @@ CANNED_REPLIES = {
                     "(CLI, SDK, REST API). Ask me anything in these areas!",
     "farewell": "Goodbye! Feel free to return whenever you have more enterprise IT questions. Have a great day!",
 }
+# German versions, used when the message looks German (normal answers already follow the
+# user's language; without these, German users got German answers but English refusals)
+CANNED_REPLIES_DE = {
+    "off_topic": "Ich bin ein Dokumentations-Assistent für Kubernetes und Databricks Jobs. "
+                 "Dabei kann ich leider nicht helfen, aber stellen Sie mir gern technische Fragen zu diesen Themen!",
+    "jailbreak": "Ich halte mich an feste Regeln, unabhängig davon, wie die Anfrage formuliert ist. "
+                 "Ich helfe bei Fragen zur Dokumentation über Kubernetes und Databricks Jobs. "
+                 "Wobei kann ich Ihnen helfen?",
+    "greeting": "Hallo! Ich bin Ihr Enterprise-IT-Assistent. Ich beantworte Fragen aus der indexierten "
+                "Dokumentation zu Kubernetes und Databricks Jobs. Was möchten Sie wissen?",
+    "capabilities": "Ich bin ein KI-Assistent und beantworte Fragen aus der indexierten Dokumentation: "
+                    "Kubernetes (Jobs, CronJobs, Work Queues, Autoscaling, kubectl) und Databricks Jobs "
+                    "(CLI, SDK, REST API). Fragen Sie mich gern zu diesen Themen!",
+    "farewell": "Auf Wiedersehen! Kommen Sie gern wieder, wenn Sie weitere Fragen zur Dokumentation haben. "
+                "Einen schönen Tag noch!",
+}
+
+
+def canned_reply(label: str, message: str) -> str:
+    """Fixed reply for a guardrail label, in German if the message looks German."""
+    replies = CANNED_REPLIES_DE if looks_german(message) else CANNED_REPLIES
+    return replies[label]
+
+
 ALLOWED_LABEL = "allowed"
 VALID_LABELS = set(CANNED_REPLIES) | {ALLOWED_LABEL}
 

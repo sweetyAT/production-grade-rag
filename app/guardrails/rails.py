@@ -2,7 +2,7 @@ import logfire
 
 from app.config import settings
 from app.guardrails.colang_rules import COLANG_CONTENT, YAML_CONTENT, RAIL_INDICATORS
-from app.guardrails.classifier import classify, CANNED_REPLIES, ALLOWED_LABEL
+from app.guardrails.classifier import classify, canned_reply, ALLOWED_LABEL
 
 
 _rails = None  # NeMo LLMRails instance, created only if NEMO_LAYER=true
@@ -59,7 +59,7 @@ def guard(message: str) -> tuple[bool, str | None]:
         logfire.info(f"🏷️ Guard classifier label: {label}")
         if label != ALLOWED_LABEL:
             logfire.info(f"🛡️ Guardrails fired (classifier: {label}) | query='{message[:80]}'")
-            return True, CANNED_REPLIES[label]
+            return True, canned_reply(label, message)
 
         # --- Layer 2: NeMo (optional, see NEMO_LAYER in config.py) ---
         if not settings.NEMO_LAYER:
