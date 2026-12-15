@@ -7,7 +7,7 @@ from app.services.text_utils import strip_null_chars
 
 NOT_FOUND_ANSWER = (
     "I couldn't find this in the documentation I have access to. "
-    "I can answer questions about the indexed Kubernetes and enterprise IT documents."
+    "I can answer questions about the indexed Kubernetes and Databricks jobs documentation."
 )
 
 OFF_TOPIC_ANSWER = (
