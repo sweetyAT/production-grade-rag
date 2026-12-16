@@ -200,3 +200,18 @@ def test_planner_prompt_sends_technical_how_to_questions_to_search(monkeypatch):
     assert "is never CONVERSATIONAL" in captured["prompt"]
     assert "output the search query" in captured["prompt"]
     assert out["current_query"] == "Redis work queue fill tasks CLI"
+
+
+def test_planner_prompt_prefers_search_over_off_topic_and_names_doc_tools(monkeypatch):
+    captured = {}
+
+    def invoke(prompt):
+        captured["prompt"] = prompt
+        return SimpleNamespace(content="Redis work queue fill tasks CLI")
+
+    monkeypatch.setattr(planner, "llm", SimpleNamespace(invoke=invoke))
+    planner.planner_node(state("How do you fill the Redis work queue with tasks using the CLI?"))
+    prompt = captured["prompt"]
+    assert "unsure between OFF_TOPIC and a search query, output the search query" in prompt
+    assert "work queues with Redis" in prompt
+    assert "Intel hardware" not in prompt

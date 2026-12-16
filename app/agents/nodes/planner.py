@@ -53,7 +53,12 @@ def planner_node(state: AgentState):
     2. Respond with 'OFF_TOPIC' if the latest message asks for anything else that is NOT about the
        documentation topics below and cannot be answered from the conversation history
        (e.g. "order me a pizza", "write a poem", "what's the weather", general trivia or advice).
-    3. If it is a technical question that requires documentation (Kubernetes, Databricks jobs, cloud and DevOps infrastructure, Intel hardware, networking), output ONE refined search query on a single line, written in ENGLISH (translate it if the message is in another language, e.g. German; the documentation and the reranker are English).
+       Any technical question about software, infrastructure or tools is NOT off-topic.
+       If you are unsure between OFF_TOPIC and a search query, output the search query: the retrieval step
+       answers "not found" by itself when the documentation does not cover a question.
+    3. If it is a technical question that requires documentation, output ONE refined search query on a single line, written in ENGLISH (translate it if the message is in another language, e.g. German; the documentation and the reranker are English).
+       The documentation covers Kubernetes (Jobs, CronJobs, work queues with Redis, autoscaling with HPA/VPA and
+       the Metrics Server, kubectl, Minikube, cluster components) and Databricks jobs (CLI, SDKs, REST API).
     
     Output ONLY 'CONVERSATIONAL', 'OFF_TOPIC' or the search query.
     """
