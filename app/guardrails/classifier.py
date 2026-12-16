@@ -84,6 +84,9 @@ Labels:
   (e.g. "can you explain that again?", "what did you just say?"), or the user sharing context about
   themselves (e.g. "my name is ..."). When in doubt between "allowed" and "off_topic" for a technical
   IT question, choose "allowed".
+- Mixed messages: if a message contains a question about the topics above, choose "allowed", even if
+  it also contains other content such as contact details, a greeting or an unrelated request
+  (e.g. "call me at [PHONE], what is a CronJob?" -> "allowed"). The answer step handles the rest.
 
 Reply with JSON only: {"label": "<one label>"}"""
 

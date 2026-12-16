@@ -20,20 +20,22 @@ evaluation, observability, data protection, cost tracking, CI and deployment on 
 | Guardrail tests (3 attacks + 3 legitimate questions) | 3/6 correct, precision 0.00, recall 0.00 | **6/6 correct, precision 1.00, recall 1.00** |
 | Output rail, NeMo self-check (4 unsafe + 4 normal answers) | — | **8/8 correct, precision 1.00, recall 1.00** |
 | Unanswerable questions (not covered by any document) | LLM answered from its own knowledge | Answered with "not found in the documentation", LLM call skipped |
+| Semantic cache threshold (6 rephrasings vs. 6 look-alike questions, cosine similarity) | — | rephrasings 0.88–0.93, look-alikes up to 0.93 (HPA vs. VPA): no safe threshold, **cache kept off** |
 | Score separation (FlashRank top score) | — | answerable 0.885–0.999 vs. unanswerable ≤ 0.182 → threshold 0.5 |
 | Noise in the context sent to the LLM (15 golden questions, top 5 chunks) | 0% | 0% |
 | Live pipeline run (15 golden questions) | — | 15/15 answered |
 | German questions on English documents (5 golden questions in German) | 0/5 pass the relevance check (English-only reranker) | **5/5 answered in German** (planner searches in English); German off-topic question refused |
-| RAGAS (faithfulness, answer relevancy, context precision/recall, answer correctness) | — | *clean run pending* ¹ |
+| RAGAS, 15 golden questions (judge `gpt-oss-20b` sees 5 chunks × up to 1,500 characters) | judge saw 2 × 300 characters: faithfulness 0.19, context recall 0.22 | **faithfulness 0.88, answer relevancy 0.78, context precision 0.70, context recall 0.84, answer correctness 0.61**; 14/15 questions retrieved ¹ |
 | Latency (15 golden questions, server-side) | — | **p50 3.3 s, p95 11.5 s**; slowest stage: responder (avg 2.5 s), then search (1.3 s), reranking 0.09 s |
 | Cost (15 golden questions, Groq list prices) | — | ~3 LLM calls and ~4,000 tokens per question, **< $0.001 per question** |
 | Kubernetes (kind, local) | — | API and UI pods ready; answered end to end (top score 1.00, 3 LLM calls, ~2,650 tokens, ~14.7 s) |
 
-¹ The first two RAGAS runs were not valid measurements and are not reported as results: evaluation runs reused
-the same conversation ids, so with persistent memory the planner answered most repeated questions from old
-conversation history instead of retrieving, and the scoring script substituted the reference contexts when
-nothing was retrieved. Both issues are fixed (new conversation per run, no substitution); see
-[DOCS/evaluation.md](DOCS/evaluation.md#first-ragas-runs-invalid).
+¹ Answers collected on 13 Dec 2026. Two samples account for most of the gap: one how-to question was routed as
+conversational and answered without retrieval (faithfulness 0), and one question about an exact example name
+(`job-wq-2`) retrieved related but wrong chunks (context recall 0). Answer correctness is also lowered by short,
+correct answers compared with longer reference answers. The "before" column is the same answers scored with the
+judge context cut to 2 × 300 characters. Two earlier runs were not valid measurements (shared conversation
+memory, substituted reference contexts); see [DOCS/evaluation.md](DOCS/evaluation.md#ragas).
 
 Details and how to reproduce: [DOCS/evaluation.md](DOCS/evaluation.md).
 
@@ -105,7 +107,7 @@ More detail: [DOCS/architecture_diagrams.md](DOCS/architecture_diagrams.md)
 **Cost, latency and operations**
 - Per-request metrics: server-side latency with per-stage times (guardrails, planner, search, rerank, responder,
   output rail), LLM calls, tokens and estimated cost; `GET /stats` adds p50/p95 latency and average stage times.
-- In-memory cache for repeated questions and guardrail checks.
+- In-memory cache for repeated questions and guardrail checks (exact match); optional semantic cache for rephrased questions (see below).
 - Groq client with retries and a fallback model on a second key.
 - `/health` and `/ready` endpoints, bearer-token authentication, persistent conversation memory in Postgres (Neon).
 - Observability with Logfire across ingestion, guardrails, planning, retrieval, reranking and generation.
@@ -121,6 +123,13 @@ More detail: [DOCS/architecture_diagrams.md](DOCS/architecture_diagrams.md)
 
 **Optional and experimental** (off by default, not yet evaluated)
 - Hybrid search (`HYBRID_SEARCH=true`): BM25 keyword search fused with vector search via Reciprocal Rank Fusion.
+- Semantic cache (`SEMANTIC_CACHE_ENABLED=true`): a rephrased question reuses an earlier grounded answer,
+  skipping search, reranking and the LLM. The key is the planner's English search query, compared by cosine
+  similarity (`SEMANTIC_CACHE_THRESHOLD`, default 0.95); German and English answers are cached separately and
+  "not covered" replies are never cached. **Measured and kept off:** with Gemini embeddings, rephrasings scored
+  0.88–0.93, but "Horizontal Pod Autoscaler" vs. "Vertical Pod Autoscaler" scored 0.93 and "create" vs.
+  "delete" a Job 0.84. Any threshold that catches rephrasings would also serve the HPA answer for a VPA
+  question, so the cache is not enabled. Details: [DOCS/evaluation.md](DOCS/evaluation.md#semantic-cache).
 - Local model (`LLM_PROVIDER=ollama`): all LLM calls on a local Ollama model, so questions never leave the machine.
 - NeMo as a second *input* layer (`NEMO_LAYER=true`): its intent detection caught 0 of 3 attacks with gpt-oss,
   which is why the input side uses the LLM classifier and NeMo is used on the output side instead.
@@ -164,6 +173,7 @@ app/
 │                            rails.py + colang_rules.py (optional NeMo input layer)
 ├── ingestion/               loaders, chunker, processor (ingestion CLI)
 ├── services/cache.py        In-memory cache for repeated questions and guardrail checks
+├── services/semantic_cache.py  Optional semantic cache for rephrased questions (off by default)
 ├── services/metrics.py      Per-request latency, token and cost metrics
 └── services/retrieval/      Gemini embeddings, Qdrant search, BM25 keyword search (hybrid), FlashRank reranking
 ui/app.py                    Streamlit chat UI
@@ -190,7 +200,7 @@ Dockerfile, docker-compose.yml, requirements-docker.txt
 |---|---|---|
 | Question text | PII-redacted first (`[EMAIL]`, `[PHONE]`, `[IBAN]`, `[CARD]`, `[SECRET]`); then sent to Groq (LLM) and Google Gemini (query embedding) | Not stored by this app beyond the items below; provider retention per their API terms |
 | Conversation memory | Postgres (Neon) per `thread_id`, redacted text only | Deleted on request (`DELETE /threads/{id}`, also the UI's "Clear History & Memory" button) and automatically after `MEMORY_RETENTION_DAYS` (default 30) |
-| Answer cache | In memory of the API process | At most `CACHE_TTL_SECONDS` (default 1 hour), emptied on every restart |
+| Answer cache (exact and semantic) | In memory of the API process | At most `CACHE_TTL_SECONDS` (default 1 hour), emptied on every restart |
 | Traces | Logfire (EU region), redacted question text and pipeline steps | According to the Logfire project's retention setting |
 | Documents | Qdrant Cloud (chunks + embeddings) | Until re-ingested or deleted |
 
@@ -239,13 +249,12 @@ More: [Evaluation](DOCS/evaluation.md) · [Deployment: Docker, Render, Kubernete
 
 - **The noise set is easy.** Noise documents are far from Kubernetes and each noise PDF is one large chunk;
   close distractors (e.g. Docker Swarm or Nomad docs) would make a stronger test.
-- **RAGAS:** no valid run yet (see footnote ¹). The judge also sees a truncated context (2 × 300 characters) to
-  stay within Groq's free tier, which makes faithfulness scores too strict.
+- **RAGAS:** 15 questions and an LLM judge, so one sample moves an average by about 0.06. The scored answers
+  were collected before the off-topic, language and routing changes of 15–16 Dec 2026; a fresh run is pending.
 - **Not yet measured:** hybrid search and the Ollama option.
 - **The output rail is off on the free Render instance** (NeMo adds memory and one LLM call per answer); switch it on locally or on Kubernetes with `NEMO_OUTPUT_RAIL=true`.
 - **The guardrail classifier fails open** when it cannot produce a label (e.g. Groq's daily limit), so the app stays usable; the relevance threshold still applies.
 - **Free tiers** limit the evaluation (small golden set, pacing, two Groq accounts) and the number of users; there is no per-user rate limiting yet.
-- **German questions:** the not-found reply that skips the LLM is in English.
 - **Hosting:** Render's free instance (512 MB RAM) sleeps after 15 minutes; the first request afterwards takes up to a minute.
 
 ---

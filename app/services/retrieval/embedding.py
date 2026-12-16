@@ -1,4 +1,5 @@
 import time
+from functools import lru_cache
 import logfire
 from langchain_google_genai import GoogleGenerativeAIEmbeddings
 from app.config import settings
@@ -87,10 +88,16 @@ def _embed_batch(batch: list[str]) -> list[list[float]]:
 # ── Public API (same signatures as before) ─────────────────────────────────────
 
 def embed_query(query: str) -> list[float]:
+    """Embed one query. Memoised, so the semantic cache and the vector search share one call."""
+    return list(_embed_query_cached(query))
+
+
+@lru_cache(maxsize=256)
+def _embed_query_cached(query: str) -> tuple:
     _init()
     if _model_type == "gemini":
-        return _active_model.embed_query(query)
-    return _active_model.encode([query])[0].tolist()
+        return tuple(_active_model.embed_query(query))
+    return tuple(_active_model.encode([query])[0].tolist())
 
 
 def embed_texts(texts: list[str]) -> list[list[float]]:

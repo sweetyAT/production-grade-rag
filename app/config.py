@@ -57,6 +57,10 @@ class Settings:
     CACHE_ENABLED = os.getenv("CACHE_ENABLED", "true").strip().lower() == "true"
     CACHE_TTL_SECONDS = int(os.getenv("CACHE_TTL_SECONDS", "3600"))
     CACHE_MAX_ENTRIES = int(os.getenv("CACHE_MAX_ENTRIES", "500"))
+    # Semantic cache (rephrased questions reuse an answer, see app/services/semantic_cache.py).
+    # Off by default: pick the threshold with evals/semantic_cache_eval.py before switching it on.
+    SEMANTIC_CACHE_ENABLED = os.getenv("SEMANTIC_CACHE_ENABLED", "false").strip().lower() == "true"
+    SEMANTIC_CACHE_THRESHOLD = float(os.getenv("SEMANTIC_CACHE_THRESHOLD", "0.95"))
 
     # --- LLM PROVIDER ---
     # "groq" (default): gpt-oss-120b with gpt-oss-20b fallback via Groq (US cloud).

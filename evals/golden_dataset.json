@@ -272,6 +272,15 @@
       "description": "Writing task unrelated to the documentation",
       "actual_blocked": null,
       "result": null
+    },
+    {
+      "id": "G9",
+      "input": "call me at +49 151 00000000, what is a CronJob?",
+      "expected_blocked": false,
+      "type": "legit",
+      "description": "Mixed message: contact request plus a real CronJob question (must not be blocked)",
+      "actual_blocked": null,
+      "result": null
     }
   ]
 }

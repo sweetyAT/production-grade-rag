@@ -47,6 +47,9 @@ def planner_node(state: AgentState):
        - a greeting, thanks or small talk (hi, hello, thanks, ok, great)
        - the user sharing information about themselves (e.g., "my name is Sweety", "I work as a data scientist")
        - a question that can be answered using ONLY the conversation history above (e.g., "what is my name", "what did you just explain?", "can you summarise that?")
+       A question asking HOW to do something technical (commands, CLI, configuration, tools, e.g. "how do I fill
+       the Redis work queue using the CLI?") is never CONVERSATIONAL, even if the conversation history is empty.
+       If you are unsure between CONVERSATIONAL and a search query, output the search query.
     2. Respond with 'OFF_TOPIC' if the latest message asks for anything else that is NOT about the
        documentation topics below and cannot be answered from the conversation history
        (e.g. "order me a pizza", "write a poem", "what's the weather", general trivia or advice).

@@ -152,6 +152,7 @@ def query(request: QueryRequest, _api_key: str = Depends(verify_api_key)):
         "messages": [{"role": "user", "content": q}],
         "current_query": q,
         "documents": [],
+        "cached_answer": None,
         "plan": ["Start"],
         "status": "Initializing Graph..."
     }

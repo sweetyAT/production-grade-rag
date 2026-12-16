@@ -4,6 +4,7 @@ from app.gateway import llm_client
 from app.services.cache import answer_cache, make_key
 from app.services.metrics import record_cache_hit, stage
 from app.services.text_utils import looks_german, strip_null_chars
+from app.services import semantic_cache
 
 NOT_FOUND_ANSWER = (
     "I couldn't find this in the documentation I have access to. "
@@ -116,6 +117,16 @@ def generate_node(state: AgentState):
                 "plan": state["plan"] + ["LLM: Skipped (no relevant context)"],
                 "messages": [{"role": "assistant", "content": answer}],
             }
+        # Semantic cache hit in the retriever -> reuse that grounded answer
+        if state.get("cached_answer"):
+            logfire.info("⚡ Answer served from the semantic cache (LLM call saved).")
+            return {
+                "final_answer": state["cached_answer"],
+                "status": "Semantic cache hit — instant response.",
+                "plan": state["plan"],
+                "messages": [{"role": "assistant", "content": state["cached_answer"]}],
+            }
+
         max_context_chars = 25000
         full_context = ""
 
@@ -160,6 +171,7 @@ def generate_node(state: AgentState):
                 content = strip_null_chars(response.choices[0].message.content)
                 if cache_key:
                     answer_cache.set(cache_key, content)
+                    semantic_cache.remember(query, user_msg, content, state["documents"])
 
             if is_cache_hit:
                 logfire.info("⚡ Cache hit — answer served without an LLM call.")

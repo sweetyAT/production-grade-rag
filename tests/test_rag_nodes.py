@@ -186,3 +186,17 @@ def test_conversational_prompt_covers_self_introductions_and_language():
     prompt = responder.CONVERSATIONAL_SYSTEM_PROMPT
     assert "sharing information about themselves" in prompt
     assert "LATEST MESSAGE only" in prompt
+
+
+def test_planner_prompt_sends_technical_how_to_questions_to_search(monkeypatch):
+    captured = {}
+
+    def invoke(prompt):
+        captured["prompt"] = prompt
+        return SimpleNamespace(content="Redis work queue fill tasks CLI")
+
+    monkeypatch.setattr(planner, "llm", SimpleNamespace(invoke=invoke))
+    out = planner.planner_node(state("How do you fill the Redis work queue with tasks using the CLI?"))
+    assert "is never CONVERSATIONAL" in captured["prompt"]
+    assert "output the search query" in captured["prompt"]
+    assert out["current_query"] == "Redis work queue fill tasks CLI"

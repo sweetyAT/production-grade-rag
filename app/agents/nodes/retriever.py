@@ -3,7 +3,8 @@ from app.agents.state import AgentState
 from app.config import settings
 from app.services.retrieval.qdrant_service import search_enterprise_knowledge
 from app.services.retrieval.ranking_service import rerank_with_scores
-from app.services.metrics import stage
+from app.services.metrics import record_cache_hit, stage
+from app.services import semantic_cache
 from app.services.text_utils import strip_null_chars
 
 
@@ -17,6 +18,21 @@ def retrieve_node(state: AgentState):
     """
     query = state["current_query"]
     threshold = settings.RERANK_SCORE_THRESHOLD
+    user_msg = state["messages"][-1]["content"] if state.get("messages") else ""
+
+    # Semantic cache (off by default): a rephrased question reuses an earlier grounded answer
+    if semantic_cache.is_enabled():
+        with stage("semantic_cache"):
+            hit, similarity = semantic_cache.check(query, user_msg)
+        if hit is not None:
+            record_cache_hit("semantic")
+            logfire.info(f"⚡ Semantic cache hit (similarity {similarity:.3f}) for: {query}")
+            return {
+                "documents": hit["documents"],
+                "cached_answer": hit["answer"],
+                "status": "Semantic cache hit — instant response.",
+                "plan": state["plan"] + [f"Cache: semantic hit (similarity {similarity:.2f})"],
+            }
 
     with logfire.span("🔍 Knowledge Retrieval"):
         logfire.info(f"Searching Qdrant for: {query}")
@@ -40,6 +56,7 @@ def retrieve_node(state: AgentState):
             )
             return {
                 "documents": [],
+                "cached_answer": None,
                 "status": "No relevant documentation found.",
                 "plan": state["plan"] + [f"Relevance check: failed (top score {top_score:.2f} < {threshold})"],
             }
@@ -49,6 +66,7 @@ def retrieve_node(state: AgentState):
 
     return {
         "documents": formatted_docs,
+        "cached_answer": None,
         "status": "Found technical context.",
         "plan": state["plan"] + [f"Context Retrieved (top score {score_label})"],
     }

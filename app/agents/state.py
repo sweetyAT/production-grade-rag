@@ -11,3 +11,4 @@ class AgentState(TypedDict):
     plan: List[str]
     status: str
     final_answer: str
+    cached_answer: str | None  # set by the retriever on a semantic cache hit, else None

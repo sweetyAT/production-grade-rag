@@ -24,3 +24,4 @@ token limits, so a second Groq account is recommended for `GROQ_FALLBACK_API_KEY
 | `LLM_PROVIDER`, `OLLAMA_BASE_URL`, `OLLAMA_MODEL` | `groq` (default) or `ollama` for a local model, default model `qwen2.5:7b` |
 | `HYBRID_SEARCH` | `true` = vector + BM25 keyword search fused with Reciprocal Rank Fusion, default `false` |
 | `CACHE_ENABLED`, `CACHE_TTL_SECONDS`, `CACHE_MAX_ENTRIES` | In-memory cache for repeated questions, defaults `true`, `3600`, `500` |
+| `SEMANTIC_CACHE_ENABLED`, `SEMANTIC_CACHE_THRESHOLD` | Semantic cache: rephrased questions reuse an earlier answer (cosine similarity of the planner's search query). Defaults `false`, `0.95`. Measured on 16 Dec 2026: no threshold separates rephrasings from look-alike questions, so it stays off (see [evaluation.md](evaluation.md#semantic-cache)). Also off when `CACHE_ENABLED=false` |
