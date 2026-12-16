@@ -180,3 +180,9 @@ def test_responder_fixed_answers_in_german(monkeypatch):
 
     st = state("Wie konfiguriere ich Istio Traffic Splitting?", documents=[])
     assert responder.generate_node(st)["final_answer"] == responder.NOT_FOUND_ANSWER_DE
+
+
+def test_conversational_prompt_covers_self_introductions_and_language():
+    prompt = responder.CONVERSATIONAL_SYSTEM_PROMPT
+    assert "sharing information about themselves" in prompt
+    assert "LATEST MESSAGE only" in prompt
